@@ -112,13 +112,15 @@ export function registerWatching(data) {
 
   const key = checkpointKey(data.type, data.id, data.extra || '');
   const prev = readStore()[key];
-  // Keep higher resume position if we already have one
-  const pos = Math.max(position, Number(prev?.position) || 0);
+  // Opening a title says nothing about where the viewer got to; saveCheckpoint does that
+  const pos = Number(prev?.position) || position;
   return commitEntry(key, buildEntry({ ...prev, ...data }, pos, duration || Number(prev?.duration) || 0));
 }
 
 /**
  * Persist progress during playback. Returns true if stored.
+ * Stores the position as given, also when it is lower than before (rewind, replay),
+ * so call it only once the stream is really playing.
  */
 export function saveCheckpoint(data) {
   if (!data || data.live || data.type === 'live') return false;
@@ -134,13 +136,11 @@ export function saveCheckpoint(data) {
 
   const key = checkpointKey(data.type, data.id, data.extra || '');
   const prev = readStore()[key];
-  // Always keep an entry once started; allow updating from 0 upward
-  const pos = Math.max(position, Number(prev?.position) || 0, prev ? 1 : 0);
-  if (!prev && pos < 1) return false;
+  if (!prev && position < 1) return false;
 
   return commitEntry(
     key,
-    buildEntry({ ...prev, ...data }, pos || 1, duration || Number(prev?.duration) || 0)
+    buildEntry({ ...prev, ...data }, Math.max(position, 1), duration || Number(prev?.duration) || 0)
   );
 }
 

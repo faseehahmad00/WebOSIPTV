@@ -4,23 +4,29 @@ import { PosterCard } from '../components/PosterCard';
 import Loader from '../components/Loader';
 import { toast } from '../components/Toast';
 import { isFavorite } from '../storage/favorites';
-import { focusFirst } from '../navigation/focus';
+import { focusFirstIfLost } from '../navigation/focus';
 import { useCatalog, formatRefreshTime } from '../catalog/CatalogContext';
 import { IconButton } from '../components/Icons';
 import ScreenHeader from '../components/ScreenHeader';
 
 const BATCH = 36;
 
-export default function Series({ onBack, onOpenSeries }) {
+export default function Series({ onBack, onOpenSeries, view }) {
   const catalog = useCatalog();
-  const [categoryId, setCategoryId] = useState('');
+  const [categoryId, setCategoryId] = useState(view.categoryId || '');
   const [list, setList] = useState([]);
-  const [visibleCount, setVisibleCount] = useState(BATCH);
+  const [visibleCount, setVisibleCount] = useState(view.visibleCount || BATCH);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(view.query || '');
   const gridRef = useRef(null);
+  const shownCategoryRef = useRef(categoryId);
+
+  // Kept by the app, so coming back to a rebuilt page shows the same items
+  useEffect(() => {
+    Object.assign(view, { categoryId, visibleCount, query });
+  });
 
   const categories = catalog.series.categories || [];
   const refreshing = catalog.sectionRefreshing.series;
@@ -50,7 +56,10 @@ export default function Series({ onBack, onOpenSeries }) {
     let cancelled = false;
     setLoading(true);
     setError('');
-    setVisibleCount(BATCH);
+    if (shownCategoryRef.current !== categoryId) {
+      shownCategoryRef.current = categoryId;
+      setVisibleCount(BATCH);
+    }
     (async () => {
       try {
         const data = await catalog.loadCategory('series', categoryId);
@@ -63,7 +72,7 @@ export default function Series({ onBack, onOpenSeries }) {
       } finally {
         if (!cancelled) {
           setLoading(false);
-          setTimeout(() => focusFirst(), 50);
+          setTimeout(() => focusFirstIfLost(), 50);
         }
       }
     })();
@@ -154,6 +163,7 @@ export default function Series({ onBack, onOpenSeries }) {
               {visible.map((s, i) => (
                 <PosterCard
                   key={s.series_id}
+                  focusKey={`series:${s.series_id}`}
                   title={s.name}
                   subtitle={
                     isFavorite('series', s.series_id)

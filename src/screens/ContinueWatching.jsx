@@ -55,6 +55,7 @@ export default function ContinueWatching({ onBack, onOpenItem, active = true, re
           {items.map((c) => (
             <div key={`${c.type}-${c.id}-${c.extra || ''}`} className="card-item">
               <PosterCard
+                focusKey={`${c.type}:${c.id}`}
                 title={c.type === 'episode' && c.seriesTitle ? c.seriesTitle : c.title}
                 subtitle={
                   c.type === 'episode'

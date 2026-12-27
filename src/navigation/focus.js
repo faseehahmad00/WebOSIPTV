@@ -30,6 +30,7 @@ const handlerStack = [];
 let listenerAttached = false;
 let lastNavAt = 0;
 let lastNavKey = 0;
+let lastKeyAt = 0;
 let lastHovered = null;
 const NAV_COOLDOWN_MS = 120;
 
@@ -246,13 +247,70 @@ export function focusSelector(selector, root = pageRoot()) {
   return focusFirst(root);
 }
 
-/** Return focus to an element that had it earlier, if it is still on screen. */
-export function restoreFocus(el) {
-  const root = pageRoot();
+function focusIsLost() {
   const active = document.activeElement;
-  if (!root || (active && active !== document.body && root.contains(active))) return;
-  if (el && root.contains(el) && !el.hasAttribute('disabled') && isVisible(el)) focusEl(el);
-  else focusFirst(root);
+  return !active || active === document.body || !isVisible(active);
+}
+
+/** For pages that finish loading: don't take focus from something already chosen. */
+export function focusFirstIfLost() {
+  if (focusIsLost()) focusFirst();
+}
+
+/**
+ * Remember what has focus before leaving a page. `data-focus-key` finds the
+ * same item again when the page has been rebuilt in the meantime.
+ */
+export function rememberFocus() {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const panes = [];
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (p.scrollTop || p.scrollLeft) panes.push({ p, top: p.scrollTop, left: p.scrollLeft });
+  }
+  return { el, key: el.getAttribute('data-focus-key'), panes };
+}
+
+function findRemembered(mark) {
+  const usable = (el) => !el.hasAttribute('disabled') && isVisible(el);
+  if (document.body.contains(mark.el) && usable(mark.el)) return mark.el;
+  if (!mark.key) return null;
+  return (
+    Array.from(document.querySelectorAll('[data-focus-key]')).find(
+      (el) => el.getAttribute('data-focus-key') === mark.key && usable(el)
+    ) || null
+  );
+}
+
+const RETURN_FOCUS_MS = 8000;
+let returnTimer = null;
+
+/**
+ * Focus a remembered element again. A rebuilt page may still be loading, so
+ * keep looking for a while, but stop as soon as the user presses a key.
+ */
+export function returnFocus(mark, fallback = focusFirst) {
+  if (returnTimer) clearTimeout(returnTimer);
+  const startedAt = Date.now();
+  const attempt = () => {
+    returnTimer = null;
+    if (lastKeyAt > startedAt || !pageRoot()) return;
+    const el = mark && findRemembered(mark);
+    if (el) {
+      mark.panes.forEach(({ p, top, left }) => {
+        p.scrollTop = top;
+        p.scrollLeft = left;
+      });
+      focusEl(el);
+      return;
+    }
+    if (focusIsLost()) fallback();
+    if (mark && mark.key && Date.now() - startedAt < RETURN_FOCUS_MS) {
+      returnTimer = setTimeout(attempt, 80);
+    }
+  };
+  // After the page's own first focus
+  returnTimer = setTimeout(attempt, 90);
 }
 
 function topHandler() {
@@ -289,6 +347,7 @@ function onDocumentKeyDown(e) {
   const code = e.keyCode || e.which;
   const cfg = topHandler();
   if (!cfg) return;
+  lastKeyAt = Date.now();
 
   const root = handlerRoot(cfg);
   const isArrow =

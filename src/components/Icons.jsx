@@ -117,12 +117,13 @@ export function Icon({ name, size = 28, className = '' }) {
   }
 }
 
-export function IconButton({ icon, label, onClick, className = '', disabled, size = 28 }) {
+export function IconButton({ icon, label, onClick, className = '', disabled, size = 28, focusKey }) {
   return (
     <button
       type="button"
       className={`icon-btn focusable ${className}`}
       data-focusable="true"
+      data-focus-key={focusKey}
       aria-label={label}
       title={label}
       disabled={disabled}

@@ -39,9 +39,9 @@ function clearRecent() {
   removeStorageKey('search_recent');
 }
 
-export default function Search({ client, onBack, onPlay, onOpenSeries }) {
-  const [query, setQuery] = useState('');
-  const [debounced, setDebounced] = useState('');
+export default function Search({ client, onBack, onPlay, onOpenSeries, view }) {
+  const [query, setQuery] = useState(view.query || '');
+  const [debounced, setDebounced] = useState(query);
   const [live, setLive] = useState([]);
   const [movies, setMovies] = useState([]);
   const [series, setSeries] = useState([]);
@@ -54,6 +54,11 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
   useEffect(() => {
     focusFirst();
   }, []);
+
+  // Kept by the app, so coming back to a rebuilt page shows the same results
+  useEffect(() => {
+    Object.assign(view, { query });
+  });
 
   // Filter debounce (fast)
   useEffect(() => {
@@ -196,6 +201,7 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
             {results.live.map((s) => (
               <PosterCard
                 key={`l-${s.stream_id}`}
+                focusKey={`live:${s.stream_id}`}
                 channel
                 title={s.name}
                 image={s.stream_icon}
@@ -226,6 +232,7 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
             {results.movies.map((s) => (
               <PosterCard
                 key={`m-${s.stream_id}`}
+                focusKey={`movie:${s.stream_id}`}
                 title={s.name}
                 image={s.stream_icon || s.cover}
                 onClick={() => {
@@ -259,6 +266,7 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
             {results.series.map((s) => (
               <PosterCard
                 key={`s-${s.series_id}`}
+                focusKey={`series:${s.series_id}`}
                 title={s.name}
                 image={s.cover}
                 onClick={() => {

@@ -4,7 +4,7 @@
   justify-content: center;
   background:
     radial-gradient(ellipse at 20% 10%, var(--login-glow) 0%, transparent 45%),
-    radial-gradient(ellipse at 80% 90%, var(--glow) 0%, transparent 40%),
+    radial-gradient(ellipse at 80% 90%, var(--bg-glow) 0%, transparent 40%),
     var(--bg);
 }
 
@@ -12,7 +12,7 @@
   width: 720px;
   padding: 48px 56px;
   border-radius: 16px;
-  background: var(--card-bg);
+  background: var(--card-glass);
   border: 1px solid var(--border);
 }
 

@@ -5,7 +5,7 @@
   bottom: 0;
   left: 0;
   z-index: 600;
-  background: var(--dialog-scrim);
+  background: var(--modal-scrim);
   display: flex;
   align-items: center;
   justify-content: center;

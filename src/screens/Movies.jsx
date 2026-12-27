@@ -4,23 +4,29 @@ import { PosterCard } from '../components/PosterCard';
 import Loader from '../components/Loader';
 import { toast } from '../components/Toast';
 import { isFavorite } from '../storage/favorites';
-import { focusFirst } from '../navigation/focus';
+import { focusFirstIfLost } from '../navigation/focus';
 import { useCatalog, formatRefreshTime } from '../catalog/CatalogContext';
 import { IconButton } from '../components/Icons';
 import ScreenHeader from '../components/ScreenHeader';
 
 const BATCH = 36;
 
-export default function Movies({ onBack, onOpenMovie }) {
+export default function Movies({ onBack, onOpenMovie, view }) {
   const catalog = useCatalog();
-  const [categoryId, setCategoryId] = useState('');
+  const [categoryId, setCategoryId] = useState(view.categoryId || '');
   const [streams, setStreams] = useState([]);
-  const [visibleCount, setVisibleCount] = useState(BATCH);
+  const [visibleCount, setVisibleCount] = useState(view.visibleCount || BATCH);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(view.query || '');
   const gridRef = useRef(null);
+  const shownCategoryRef = useRef(categoryId);
+
+  // Kept by the app, so coming back to a rebuilt page shows the same items
+  useEffect(() => {
+    Object.assign(view, { categoryId, visibleCount, query });
+  });
 
   const categories = catalog.movies.categories || [];
   const refreshing = catalog.sectionRefreshing.movies;
@@ -51,7 +57,10 @@ export default function Movies({ onBack, onOpenMovie }) {
     let cancelled = false;
     setLoading(true);
     setError('');
-    setVisibleCount(BATCH);
+    if (shownCategoryRef.current !== categoryId) {
+      shownCategoryRef.current = categoryId;
+      setVisibleCount(BATCH);
+    }
     (async () => {
       try {
         const list = await catalog.loadCategory('movies', categoryId);
@@ -64,7 +73,7 @@ export default function Movies({ onBack, onOpenMovie }) {
       } finally {
         if (!cancelled) {
           setLoading(false);
-          setTimeout(() => focusFirst(), 50);
+          setTimeout(() => focusFirstIfLost(), 50);
         }
       }
     })();
@@ -155,6 +164,7 @@ export default function Movies({ onBack, onOpenMovie }) {
               {visible.map((s, i) => (
                 <PosterCard
                   key={s.stream_id}
+                  focusKey={`movie:${s.stream_id}`}
                   title={s.name}
                   subtitle={
                     [

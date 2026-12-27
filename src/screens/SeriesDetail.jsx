@@ -1,8 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '../components/Toast';
 import Loader from '../components/Loader';
 import { isFavorite, toggleFavorite } from '../storage/favorites';
-import { getSeriesContinue, formatResumeLabel } from '../storage/checkpoints';
+import {
+  getCheckpoint,
+  getSeriesContinue,
+  formatResumeLabel,
+  isNearlyFinished,
+} from '../storage/checkpoints';
 import { focusSelector } from '../navigation/focus';
 import ScreenHeader from '../components/ScreenHeader';
 import './Detail.css';
@@ -32,16 +37,36 @@ function buildPlaylist(episodes, seasonKey, series, client) {
   });
 }
 
-export default function SeriesDetail({ client, series, onBack, onPlay, resumeTick = 0 }) {
+export default function SeriesDetail({ client, series, onBack, onPlay, view, resumeTick = 0 }) {
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [seasonKey, setSeasonKey] = useState(null);
   const [error, setError] = useState('');
-  const [continueCp, setContinueCp] = useState(() => getSeriesContinue(series.series_id));
+  const openedTickRef = useRef(resumeTick);
+
+  /**
+   * What "Continue playing" resumes: the episode of the Continue Watching card
+   * this page was opened from, or else the one watched last. Once something has
+   * been played from here, that is the latest again.
+   */
+  const findContinue = useCallback(() => {
+    const picked = series.resumeEpisode;
+    if (picked && openedTickRef.current === resumeTick) {
+      const cp = getCheckpoint('episode', picked.id, picked.extra);
+      if (cp && !isNearlyFinished(cp.position, cp.duration)) return cp;
+    }
+    return getSeriesContinue(series.series_id);
+  }, [series, resumeTick]);
+
+  const [continueCp, setContinueCp] = useState(findContinue);
 
   useEffect(() => {
-    setContinueCp(getSeriesContinue(series.series_id));
-  }, [series.series_id, resumeTick]);
+    setContinueCp(findContinue());
+  }, [findContinue]);
+
+  useEffect(() => {
+    if (seasonKey != null) Object.assign(view, { seasonKey });
+  }, [view, seasonKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -54,11 +79,9 @@ export default function SeriesDetail({ client, series, onBack, onPlay, resumeTic
         const seasons = Object.keys(data?.episodes || {}).sort(
           (a, b) => Number(a) - Number(b)
         );
-        const cont = getSeriesContinue(series.series_id);
+        const wanted = view.seasonKey || findContinue()?.season;
         const preferred =
-          cont?.season != null && seasons.includes(String(cont.season))
-            ? String(cont.season)
-            : seasons[0] || null;
+          wanted != null && seasons.includes(String(wanted)) ? String(wanted) : seasons[0] || null;
         setSeasonKey(preferred);
       } catch (e) {
         if (!cancelled) setError(e.message || 'Failed to load series');
@@ -69,13 +92,17 @@ export default function SeriesDetail({ client, series, onBack, onPlay, resumeTic
     return () => {
       cancelled = true;
     };
-  }, [client, series.series_id]);
+  }, [client, series.series_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (loading || error) return undefined;
-    const t = setTimeout(() => focusSelector('[data-detail-play="true"]'), 50);
+    const t = setTimeout(() => {
+      const active = document.activeElement;
+      if (active && active.closest('.detail-body')) return;
+      focusSelector('[data-detail-play="true"]');
+    }, 50);
     return () => clearTimeout(t);
-  }, [loading, error, continueCp, seasonKey]);
+  }, [loading, error]);
 
   function goBack(e) {
     e?.preventDefault?.();
@@ -110,7 +137,7 @@ export default function SeriesDetail({ client, series, onBack, onPlay, resumeTic
   }
 
   function continuePlaying() {
-    const cont = getSeriesContinue(series.series_id);
+    const cont = continueCp;
     if (!cont || !info?.episodes) return;
     const season = String(cont.season);
     const eps = info.episodes[season] || [];
@@ -209,6 +236,7 @@ export default function SeriesDetail({ client, series, onBack, onPlay, resumeTic
             {episodes.map((ep, index) => (
               <button
                 key={ep.id}
+                data-focus-key={`episode:${ep.id}`}
                 type="button"
                 className="list-row focusable"
                 data-focusable="true"

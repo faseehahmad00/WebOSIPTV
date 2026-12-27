@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import ScreenHeader from '../components/ScreenHeader';
 import { toast } from '../components/Toast';
 import { focusSelector } from '../navigation/focus';
-import { THEMES, applyTheme, getTheme, previewTheme, showAppliedTheme } from '../theme';
+import { THEMES, getSavedTheme, saveTheme, showTheme, themeLabel } from '../theme/themes';
 import './Themes.css';
 
 /** Not focusable: only shows how the previewed theme looks. */
@@ -30,19 +30,19 @@ function Sample() {
 }
 
 export default function Themes({ onBack }) {
-  const [applied, setApplied] = useState(getTheme);
+  const [applied, setApplied] = useState(getSavedTheme);
   const [preview, setPreview] = useState(applied);
 
   useEffect(() => {
-    const t = setTimeout(() => focusSelector(`[data-theme-tile="${getTheme()}"]`), 60);
+    const t = setTimeout(() => focusSelector(`[data-theme-tile="${getSavedTheme()}"]`), 60);
     // However this screen is left, a preview that wasn't applied is dropped
     return () => {
       clearTimeout(t);
-      showAppliedTheme();
+      showTheme(getSavedTheme());
     };
   }, []);
 
-  const previewName = THEMES.find((t) => t.id === preview).name;
+  const previewName = themeLabel(preview);
 
   return (
     <div className="screen">
@@ -61,7 +61,7 @@ export default function Themes({ onBack }) {
               data-focusable="true"
               data-theme-tile={t.id}
               onClick={() => {
-                previewTheme(t.id);
+                showTheme(t.id);
                 setPreview(t.id);
               }}
             >
@@ -72,7 +72,7 @@ export default function Themes({ onBack }) {
                 </span>
                 <span className="theme-swatch-focus" />
               </span>
-              <span className="theme-tile-name">{t.name}</span>
+              <span className="theme-tile-name">{t.label}</span>
               <span className="theme-tile-state">
                 {t.id === applied ? <span className="theme-applied">✓ Applied</span> : null}
                 {t.id === preview && t.id !== applied ? <span>◉ Preview</span> : null}
@@ -93,7 +93,7 @@ export default function Themes({ onBack }) {
               data-focusable="true"
               data-theme-apply="true"
               onClick={() => {
-                applyTheme(preview);
+                saveTheme(preview);
                 setApplied(preview);
                 toast(`${previewName} theme applied`, 'success');
               }}

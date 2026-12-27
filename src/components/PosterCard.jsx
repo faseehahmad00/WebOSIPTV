@@ -8,12 +8,14 @@ export function PosterCard({
   onFocus,
   className = '',
   channel = false,
+  focusKey,
 }) {
   return (
     <button
       type="button"
       className={`poster-card focusable ${channel ? 'channel-card' : ''} ${className}`}
       data-focusable="true"
+      data-focus-key={focusKey}
       onClick={onClick}
       onFocus={onFocus}
     >

@@ -73,6 +73,7 @@ export default function Favorites({ client, onBack, onPlay, onOpenSeries }) {
         {favorites.map((f) => (
           <div key={`${f.type}-${f.id}`} className="card-item">
             <PosterCard
+              focusKey={`${f.type}:${f.id}`}
               channel={f.type === 'live'}
               title={f.title}
               subtitle={f.type}

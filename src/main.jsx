@@ -3,9 +3,9 @@ import ReactDOM from 'react-dom/client';
 import './styles/themes.css';
 import './styles/global.css';
 import App from './App.jsx';
-import { showAppliedTheme } from './theme';
+import { getSavedTheme, showTheme } from './theme/themes';
 
-showAppliedTheme();
+showTheme(getSavedTheme());
 
 function showBootError(parent, text) {
   const el = document.createElement('div');

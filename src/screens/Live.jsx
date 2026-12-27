@@ -4,22 +4,28 @@ import { PosterCard } from '../components/PosterCard';
 import Loader from '../components/Loader';
 import { toast } from '../components/Toast';
 import { isFavorite } from '../storage/favorites';
-import { focusFirst } from '../navigation/focus';
+import { focusFirstIfLost } from '../navigation/focus';
 import { useCatalog, formatRefreshTime } from '../catalog/CatalogContext';
 import { IconButton } from '../components/Icons';
 import ScreenHeader from '../components/ScreenHeader';
 
 const BATCH = 36;
 
-export default function Live({ client, onBack, onPlay }) {
+export default function Live({ client, onBack, onPlay, view }) {
   const catalog = useCatalog();
-  const [categoryId, setCategoryId] = useState('');
+  const [categoryId, setCategoryId] = useState(view.categoryId || '');
   const [streams, setStreams] = useState([]);
-  const [visibleCount, setVisibleCount] = useState(BATCH);
+  const [visibleCount, setVisibleCount] = useState(view.visibleCount || BATCH);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const gridRef = useRef(null);
+  const shownCategoryRef = useRef(categoryId);
+
+  // Kept by the app, so coming back to a rebuilt page shows the same items
+  useEffect(() => {
+    Object.assign(view, { categoryId, visibleCount });
+  });
 
   const categories = catalog.live.categories || [];
   const refreshing = catalog.sectionRefreshing.live;
@@ -48,7 +54,10 @@ export default function Live({ client, onBack, onPlay }) {
     let cancelled = false;
     setLoading(true);
     setError('');
-    setVisibleCount(BATCH);
+    if (shownCategoryRef.current !== categoryId) {
+      shownCategoryRef.current = categoryId;
+      setVisibleCount(BATCH);
+    }
     (async () => {
       try {
         const list = await catalog.loadCategory('live', categoryId);
@@ -61,7 +70,7 @@ export default function Live({ client, onBack, onPlay }) {
       } finally {
         if (!cancelled) {
           setLoading(false);
-          setTimeout(() => focusFirst(), 50);
+          setTimeout(() => focusFirstIfLost(), 50);
         }
       }
     })();
@@ -161,6 +170,7 @@ export default function Live({ client, onBack, onPlay }) {
               {visible.map((s, i) => (
                 <PosterCard
                   key={s.stream_id}
+                  focusKey={`live:${s.stream_id}`}
                   channel
                   title={s.name}
                   subtitle={isFavorite('live', s.stream_id) ? '★ Favorite' : ''}

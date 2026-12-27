@@ -13,6 +13,8 @@ function isHlsCandidate(url) {
 const RETRY_DELAYS_MS = [10000, 20000, 3000];
 /** Save often — 2 min alone is too sparse if pause hooks miss */
 const CHECKPOINT_INTERVAL_MS = 30 * 1000;
+/** If a resumed stream hasn't reached its position by now, it is playing from elsewhere */
+const RESUME_SETTLE_MS = 60 * 1000;
 const DEBUG_STORAGE_KEY = 'hometv.debugPlayback';
 
 function readDebugFlag() {
@@ -80,6 +82,11 @@ export default function Player({
    */
   const playingRef = useRef(item);
   const overlayRef = useRef(null);
+  /** Whether the current position is real, see persistProgress */
+  const streamOpenRef = useRef(false);
+  const streamOpenedAtRef = useRef(0);
+  const startAtRef = useRef(0);
+  const positionTrustedRef = useRef(false);
   const controlsVisibleRef = useRef(true);
   const currentRef = useRef(startPosition || 0);
   const durationUiRef = useRef(0);
@@ -90,16 +97,29 @@ export default function Player({
       if (!it || it.live || it.type === 'live') return;
       if (!it.type || it.id == null || it.id === '') return;
 
+      // A stream that failed or is still opening must not replace a good position
+      if (!streamOpenRef.current) return;
+
       const p = playerRef.current;
-      // Prefer UI clock (what the user sees) — most reliable on TV HTML5
-      let t = Math.max(Number(currentRef.current) || 0, Number(resumeAtRef.current) || 0);
+      let t = Number(currentRef.current) || 0;
       try {
-        if (p) {
+        if (p && p.isPrepared()) {
           const pt = p.getCurrentTime();
-          if (Number.isFinite(pt) && pt > 0) t = Math.max(t, pt);
+          if (Number.isFinite(pt)) t = pt;
         }
       } catch (_) {
         /* keep UI time */
+      }
+
+      if (!positionTrustedRef.current) {
+        const startAt = startAtRef.current;
+        // Resuming: wait until the player has jumped there, unless it plainly didn't
+        const arrived =
+          startAt > 5
+            ? t >= startAt - 10 || Date.now() - streamOpenedAtRef.current > RESUME_SETTLE_MS
+            : t >= 5;
+        if (!arrived) return;
+        positionTrustedRef.current = true;
       }
 
       let d = Math.max(Number(durationRef.current) || 0, Number(durationUiRef.current) || 0);
@@ -221,6 +241,7 @@ export default function Player({
       currentRef.current = target;
       setCurrent(target);
       if (d > 0) setPct(Math.min(100, (target / d) * 100));
+      positionTrustedRef.current = true;
       p.seekTo(target, { fromUser: true });
       bumpControls();
     },
@@ -262,6 +283,9 @@ export default function Player({
     let cancelled = false;
     let retrying = false;
     playingRef.current = item;
+    streamOpenRef.current = false;
+    positionTrustedRef.current = false;
+    startAtRef.current = startPosition || 0;
     resumeAtRef.current = startPosition || 0;
     currentRef.current = startPosition || 0;
     urlIndexRef.current = 0;
@@ -369,6 +393,11 @@ export default function Player({
         startAt: item.live ? 0 : startAt,
         hls: isHlsCandidate(url),
       });
+      if (cancelled) return;
+      startAtRef.current = startAt || 0;
+      positionTrustedRef.current = false;
+      streamOpenedAtRef.current = Date.now();
+      streamOpenRef.current = true;
     }
 
     async function openFailFast(startAt) {
@@ -395,6 +424,8 @@ export default function Player({
     async function runRetries(reason) {
       if (retrying || cancelled) return;
       retrying = true;
+      persistProgressRef.current(true);
+      streamOpenRef.current = false;
       const startAt = item.live ? 0 : resumeAtRef.current || 0;
       let lastError = reason;
       try {

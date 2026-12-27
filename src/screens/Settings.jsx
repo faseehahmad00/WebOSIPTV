@@ -3,7 +3,7 @@ import { clearAllUserData } from '../storage/session';
 import { focusFirst } from '../navigation/focus';
 import { toast } from '../components/Toast';
 import ScreenHeader from '../components/ScreenHeader';
-import { THEMES, getTheme } from '../theme';
+import { getSavedTheme, themeLabel } from '../theme/themes';
 import './Settings.css';
 
 export default function Settings({
@@ -19,7 +19,6 @@ export default function Settings({
   }, []);
 
   const info = session?.userInfo || {};
-  const themeName = THEMES.find((t) => t.id === getTheme()).name;
 
   return (
     <div className="screen">
@@ -52,6 +51,7 @@ export default function Settings({
             type="button"
             className="btn focusable"
             data-focusable="true"
+            data-focus-key="settings:login"
             onClick={onEditLogin}
           >
             Edit login
@@ -75,13 +75,20 @@ export default function Settings({
 
         <h2 className="section-title">App</h2>
         <div className="button-row">
-          <button type="button" className="btn focusable" data-focusable="true" onClick={onThemes}>
-            Theme: {themeName}
+          <button
+            type="button"
+            className="btn focusable"
+            data-focusable="true"
+            data-focus-key="settings:theme"
+            onClick={onThemes}
+          >
+            Theme: {themeLabel(getSavedTheme())}
           </button>
           <button
             type="button"
             className="btn focusable"
             data-focusable="true"
+            data-focus-key="settings:test"
             onClick={onPlaybackTest}
           >
             Open playback test

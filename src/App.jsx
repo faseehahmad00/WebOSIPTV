@@ -19,16 +19,18 @@ import ConnectionError from './screens/ConnectionError';
 import Themes from './screens/Themes';
 import { AUTH_REJECTED, authenticate, createXtreamClient, ensureWebOSProxy } from './api/xtream';
 import { getSession } from './storage/session';
-import { bindRemoteKeys, focusFirst, restoreFocus, KEY } from './navigation/focus';
+import { bindRemoteKeys, focusSelector, rememberFocus, returnFocus, KEY } from './navigation/focus';
 import { CatalogProvider, useCatalog } from './catalog/CatalogContext';
 import { registerWatching } from './storage/checkpoints';
 
-function snapshotNav(screen, movieItem, seriesItem, detailReturn) {
+function snapshotNav(screen, movieItem, seriesItem, detailReturn, views) {
   return {
     screen,
     movieItem,
     seriesItem,
     detailReturn,
+    views,
+    focus: rememberFocus(),
   };
 }
 
@@ -52,6 +54,13 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
   const [exitConfirm, setExitConfirm] = useState(false);
 
   const historyRef = useRef([]);
+  /** What each page shows (category, search, season), for coming back to a rebuilt page */
+  const viewsRef = useRef({});
+  const viewOf = (name) => {
+    if (!viewsRef.current[name]) viewsRef.current[name] = {};
+    return viewsRef.current[name];
+  };
+  const exitFocusRef = useRef(null);
   const screenRef = useRef(screen);
   screenRef.current = screen;
   const detailReturnRef = useRef(detailReturn);
@@ -72,7 +81,8 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
     setMovieItem(snap.movieItem || null);
     setSeriesItem(snap.seriesItem || null);
     setDetailReturn(snap.detailReturn || 'movies');
-    setTimeout(() => focusFirst(), 50);
+    viewsRef.current = snap.views;
+    returnFocus(snap.focus);
   }, []);
 
   const navigateTo = useCallback(
@@ -81,7 +91,8 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
         screenRef.current,
         movieItemRef.current,
         seriesItemRef.current,
-        detailReturnRef.current
+        detailReturnRef.current,
+        { ...viewsRef.current }
       );
       // Don't push duplicate if already there
       if (current.screen !== nextScreen || opts.forcePush) {
@@ -93,17 +104,22 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
       if (opts.seriesItem !== undefined) setSeriesItem(opts.seriesItem);
       if (opts.clearMovie) setMovieItem(null);
       if (opts.clearSeries) setSeriesItem(null);
+      viewsRef.current[nextScreen] = {};
       setScreen(nextScreen);
       setExitConfirm(false);
-      setTimeout(() => focusFirst(), 50);
+      returnFocus(null);
     },
     []
   );
 
+  const cancelExit = useCallback(() => {
+    setExitConfirm(false);
+    returnFocus(exitFocusRef.current, () => focusSelector('[data-home-live="true"]'));
+  }, []);
+
   const goBack = useCallback(() => {
     if (exitConfirmRef.current) {
-      setExitConfirm(false);
-      setTimeout(() => focusFirst(), 40);
+      cancelExit();
       return;
     }
 
@@ -118,11 +134,12 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
       setMovieItem(null);
       setSeriesItem(null);
       setScreen('home');
-      setTimeout(() => focusFirst(), 50);
+      returnFocus(null);
       return;
     }
+    exitFocusRef.current = rememberFocus();
     setExitConfirm(true);
-  }, [applySnapshot]);
+  }, [applySnapshot, cancelExit]);
 
   useEffect(() => {
     if (playerItem || exitConfirm) return undefined;
@@ -138,7 +155,7 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
   }, [playerItem, exitConfirm, goBack, navigateTo]);
 
   const startPlayback = useCallback((item) => {
-    if (!playerItemRef.current) playbackFocusRef.current = document.activeElement;
+    if (!playerItemRef.current) playbackFocusRef.current = rememberFocus();
     try {
       if (item && !item.live && item.type !== 'live' && item.type && item.id != null) {
         registerWatching({
@@ -216,6 +233,7 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
             </button>
           </div>
         ) : null}
+        {exitConfirm ? <ExitConfirm onCancel={cancelExit} onConfirm={exitApp} /> : null}
       </>
     );
   }
@@ -227,7 +245,7 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
       ) : null}
 
       {screen === 'live' ? (
-        <Live client={client} onBack={goBack} onPlay={handlePlay} />
+        <Live client={client} view={viewOf('live')} onBack={goBack} onPlay={handlePlay} />
       ) : null}
 
       {screen === 'continue' ||
@@ -260,6 +278,7 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
                     series_id: c.seriesId,
                     name: seriesName,
                     cover: c.poster,
+                    resumeEpisode: { id: c.id, extra: c.extra || '' },
                   },
                   clearMovie: true,
                 });
@@ -272,6 +291,7 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
       {screen === 'movies' || (screen === 'movieDetail' && detailReturn === 'movies') ? (
         <div className={screen === 'movies' ? 'screen-host' : 'screen-parked'}>
           <Movies
+            view={viewOf('movies')}
             onBack={goBack}
             onOpenMovie={(m) => {
               navigateTo('movieDetail', {
@@ -297,6 +317,7 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
       {screen === 'series' || (screen === 'seriesDetail' && detailReturn === 'series') ? (
         <div className={screen === 'series' ? 'screen-host' : 'screen-parked'}>
           <Series
+            view={viewOf('series')}
             onBack={goBack}
             onOpenSeries={(s) => {
               navigateTo('seriesDetail', {
@@ -311,6 +332,7 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
 
       {screen === 'seriesDetail' && seriesItem ? (
         <SeriesDetail
+          view={viewOf('seriesDetail')}
           client={client}
           series={seriesItem}
           resumeTick={resumeTick}
@@ -322,6 +344,7 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
       {screen === 'search' || (screen === 'seriesDetail' && detailReturn === 'search') ? (
         <div className={screen === 'search' ? 'screen-host' : 'screen-parked'}>
           <Search
+            view={viewOf('search')}
             client={client}
             onBack={goBack}
             onPlay={handlePlay}
@@ -367,7 +390,14 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
       {screen === 'themes' ? <Themes onBack={goBack} /> : null}
 
       {screen === 'editLogin' ? (
-        <Login mode="edit" initial={session} onSuccess={onSessionChange} onCancel={goBack} />
+        <Login
+          mode="edit"
+          initial={session}
+          onSuccess={(next) => {
+            if (!onSessionChange(next)) goBack();
+          }}
+          onCancel={goBack}
+        />
       ) : null}
 
       {screen === 'playbackTest' ? (
@@ -381,22 +411,19 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
           onClose={() => {
             setPlayerItem(null);
             setResumeTick((t) => t + 1);
-            setTimeout(() => restoreFocus(playbackFocusRef.current), 60);
+            const mark = playbackFocusRef.current;
+            // Detail pages offer "Continue playing" now; elsewhere return to the opened item
+            const fromPlayButton = mark && mark.el.closest('.detail-actions, .detail-continue');
+            returnFocus(fromPlayButton ? null : mark, () =>
+              focusSelector('[data-detail-play="true"]')
+            );
           }}
           onSwitchEpisode={handleSwitchEpisode}
           onSwitchChannel={handleSwitchChannel}
         />
       ) : null}
 
-      {exitConfirm ? (
-        <ExitConfirm
-          onCancel={() => {
-            setExitConfirm(false);
-            setTimeout(() => focusFirst(), 40);
-          }}
-          onConfirm={exitApp}
-        />
-      ) : null}
+      {exitConfirm ? <ExitConfirm onCancel={cancelExit} onConfirm={exitApp} /> : null}
     </>
   );
 }
@@ -420,7 +447,14 @@ export default function App() {
   /** Changes whenever a startup check is replaced, so its late results are ignored */
   const checkRef = useRef(0);
 
-  const client = useMemo(() => (session ? createXtreamClient(session) : null), [session]);
+  const exitFocusRef = useRef(null);
+  /** Changes when the login itself changes, not its name: starts over from Home with a new catalog */
+  const [loginId, setLoginId] = useState(0);
+  const sessionRef = useRef(null);
+  sessionRef.current = session;
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const client = useMemo(() => (session ? createXtreamClient(session) : null), [loginId, !session]);
 
   const checkSavedLogin = useCallback(async () => {
     const check = ++checkRef.current;
@@ -484,22 +518,33 @@ export default function App() {
     return bindRemoteKeys({ onBack: () => setExitConfirm(true) });
   }, [phase, exitConfirm]);
 
-  const requestExit = useCallback(() => setExitConfirm(true), []);
+  const requestExit = useCallback(() => {
+    exitFocusRef.current = rememberFocus();
+    setExitConfirm(true);
+  }, []);
   const cancelExit = useCallback(() => {
     setExitConfirm(false);
-    setTimeout(() => focusFirst(), 40);
+    returnFocus(exitFocusRef.current);
   }, []);
 
+  /** Returns whether the catalog is loaded again. */
   const startSession = useCallback((next) => {
+    const prev = sessionRef.current;
+    const sameLogin =
+      !!prev &&
+      prev.server === next.server &&
+      prev.username === next.username &&
+      prev.password === next.password;
+    if (!sameLogin) setLoginId((id) => id + 1);
     setSession(next);
     setPhase('ready');
+    return !sameLogin;
   }, []);
 
   let content;
   if (phase === 'ready' && session && client) {
     content = (
-      // A new login starts over from Home with its own catalog
-      <CatalogProvider key={session.savedAt || 0} client={client} enabled>
+      <CatalogProvider key={loginId} client={client} enabled>
         <AuthedApp
           session={session}
           client={client}

@@ -24,9 +24,9 @@ export default function Home({ session, onNavigate }) {
           </div>
         </div>
         <div className="home-top-actions">
-          <IconButton icon="search" label="Search" size={30} onClick={() => onNavigate('search')} />
-          <IconButton icon="heart" label="Favorites" size={30} onClick={() => onNavigate('favorites')} />
-          <IconButton icon="settings" label="Settings" size={30} onClick={() => onNavigate('settings')} />
+          <IconButton icon="search" label="Search" size={30} focusKey="home:search" onClick={() => onNavigate('search')} />
+          <IconButton icon="heart" label="Favorites" size={30} focusKey="home:favorites" onClick={() => onNavigate('favorites')} />
+          <IconButton icon="settings" label="Settings" size={30} focusKey="home:settings" onClick={() => onNavigate('settings')} />
         </div>
       </header>
 
@@ -37,6 +37,7 @@ export default function Home({ session, onNavigate }) {
             className="home-hero live focusable"
             data-focusable="true"
             data-home-live="true"
+            data-focus-key="home:live"
             onClick={() => onNavigate('live')}
           >
             <div className="home-hero-kicker">Watch now</div>
@@ -47,6 +48,7 @@ export default function Home({ session, onNavigate }) {
             type="button"
             className="home-hero movies focusable"
             data-focusable="true"
+            data-focus-key="home:movies"
             onClick={() => onNavigate('movies')}
           >
             <div className="home-hero-kicker">On demand</div>
@@ -60,6 +62,7 @@ export default function Home({ session, onNavigate }) {
             type="button"
             className="home-hero series focusable"
             data-focusable="true"
+            data-focus-key="home:series"
             onClick={() => onNavigate('series')}
           >
             <div className="home-hero-kicker">Binge</div>
@@ -70,6 +73,7 @@ export default function Home({ session, onNavigate }) {
             type="button"
             className="home-hero continue focusable"
             data-focusable="true"
+            data-focus-key="home:continue"
             onClick={() => onNavigate('continue')}
           >
             <div className="home-hero-kicker">Pick up</div>
