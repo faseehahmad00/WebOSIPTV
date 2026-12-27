@@ -8,7 +8,7 @@ import './PlaybackTest.css';
 
 const SAMPLE_MP4 = 'https://media.w3.org/2010/05/sintel/trailer.mp4';
 const SAMPLE_TS =
-  'https://test-streams.mux.dev/x36xhzz/x36xhzz.ts';
+  'https://test-streams.mux.dev/x36xhzz/url_0/url_462/193039199_mp4_h264_aac_hd_7.ts';
 const SAMPLE_HLS =
   'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
 
