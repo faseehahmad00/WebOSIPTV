@@ -10,6 +10,7 @@ An IPTV player for LG webOS TVs. Sign in with your own **Xtream Codes** account 
 - Continue Watching, with resume for movies and episodes
 - Search across live channels, movies and series
 - Favorites
+- 10 color themes, including a light one and a high-contrast one
 - Works with the Magic Remote pointer and with arrow keys
 - Playback test screen and a diagnostics overlay for troubleshooting
 
@@ -58,7 +59,14 @@ If you gave the TV a different device name, use `./scripts/tv-run.sh YOUR_DEVICE
 
 ### 5. Sign in
 
-Enter any playlist name, then your server URL (for example `http://example.com:8080`), username and password.
+Enter any playlist name, then your server URL (for example `http://example.com:8080`), username and password. Your login stays saved when the TV is switched off or your provider can't be reached.
+
+## Settings
+
+- **Edit login:** change the playlist name, server URL, username or password without signing out. The new login is checked before it replaces the old one. Favorites and Continue Watching are kept.
+- **Theme:** press OK on a theme to preview it, then choose **Apply** to use it in the whole app. Back or Cancel keeps your current theme.
+- **Open playback test:** try sample videos and see playback events.
+- **Logout & clear account data:** removes the login, favorites and Continue Watching from the TV. Your theme is kept.
 
 ## Remote control
 
@@ -73,7 +81,7 @@ Enter any playlist name, then your server URL (for example `http://example.com:8
 
 ## Privacy
 
-Your server URL, username and password are stored unencrypted in the app's local storage on the TV. They are sent only to the provider you enter, and Xtream Codes includes them in its request and stream URLs, so prefer an `https://` server if your provider has one. Remove your credentials before sharing logs or screenshots.
+Your server URL, username and password are stored unencrypted in the app's local storage on the TV. They are sent only to the provider you enter, and Xtream Codes includes them in its request and stream URLs, so prefer an `https://` server if your provider has one. The diagnostics overlay and Playback Test hide your provider's address and login in stream URLs, but the Settings screen shows your server URL and username, so check screenshots before sharing them.
 
 ## Development
 
@@ -89,6 +97,8 @@ To use the webOS TV Simulator (6.0+), build the app, open `dist/` as an app, the
 | --- | --- |
 | `src/` | The React app |
 | `src/player/` | Video playback and diagnostics |
+| `src/styles/themes.css` | Every color in the app, for all themes |
+| `src/theme/themes.js` | The list of themes |
 | `src/api/xtream.js` | Xtream Codes requests and stream URLs |
 | `service/proxy.js` | On-TV service that fetches catalog data and images |
 | `scripts/` | Build and install scripts |
