@@ -14,19 +14,37 @@ export function normalizeServerUrl(url) {
 
 export function getSession() {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw);
+    const saved = JSON.parse(localStorage.getItem(SESSION_KEY));
+    return saved && saved.server && saved.username ? saved : null;
   } catch {
     return null;
   }
 }
 
-export function saveSession(session) {
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+/** Something is stored, but getSession() can't use it. */
+export function isSessionUnreadable() {
+  try {
+    return !!localStorage.getItem(SESSION_KEY) && !getSession();
+  } catch {
+    return true;
+  }
 }
 
-export function clearSession() {
+/** Throws if the login is not really stored: some TVs drop a write without an error. */
+export function saveSession(session) {
+  const text = JSON.stringify(session);
+  let stored = false;
+  try {
+    localStorage.setItem(SESSION_KEY, text);
+    stored = localStorage.getItem(SESSION_KEY) === text;
+  } catch {
+    /* reported below */
+  }
+  if (!stored) throw new Error('This TV could not store the login');
+}
+
+/** Only for Logout. No failure may ever remove the saved login. */
+function clearSession() {
   removeStorageKey('session');
 }
 

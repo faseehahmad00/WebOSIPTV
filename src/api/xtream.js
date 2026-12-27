@@ -14,6 +14,12 @@ function browserUserAgent() {
   return String(ua).replace(/[\r\n]/g, '').slice(0, 256);
 }
 
+/** Keeps the provider's HTTP status on an error, so a refused login can be told apart. */
+function withStatus(err, statusCode) {
+  err.statusCode = Number(statusCode) || 0;
+  return err;
+}
+
 function lunaRequest(method, parameters = {}, timeoutMs = 90000) {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -40,7 +46,7 @@ function lunaRequest(method, parameters = {}, timeoutMs = 90000) {
           const text =
             (err && (err.errorText || err.message)) ||
             'Proxy service not running — in Simulator: Service → add WebOSIPTV/service → start it';
-          finish(reject, new Error(text));
+          finish(reject, withStatus(new Error(text), err && err.statusCode));
         },
       });
     } catch (e) {
@@ -170,7 +176,7 @@ async function requestViaLuna(server, username, password, params = {}) {
 
   const res = await lunaRequest('request', payload, timeoutMs + 15000);
   if (!res || res.returnValue === false) {
-    throw new Error(formatProviderError(res));
+    throw withStatus(new Error(formatProviderError(res)), res && res.statusCode);
   }
 
   const body = await readProviderBody(res);
@@ -193,7 +199,7 @@ function redactLogin(err, username, password) {
       if (secret && secret.length > 2) message = message.split(secret).join('***');
     }
   );
-  return new Error(message);
+  return withStatus(new Error(message), err && err.statusCode);
 }
 
 async function request(server, username, password, params) {
@@ -219,7 +225,7 @@ async function sendRequest(server, username, password, params = {}) {
     const pathAndQuery = `/player_api.php?${query.toString()}`;
     const url = `/xtream-proxy${pathAndQuery}`;
     const res = await fetch(url, { headers });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw withStatus(new Error(`HTTP ${res.status}`), res.status);
     return res.json();
   }
 
@@ -228,7 +234,7 @@ async function sendRequest(server, username, password, params = {}) {
   }
 
   const res = await fetch(upstream);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw withStatus(new Error(`HTTP ${res.status}`), res.status);
   return res.json();
 }
 
@@ -242,7 +248,13 @@ function rejectedError(message) {
 }
 
 export async function authenticate(server, username, password) {
-  const data = await request(server, username, password);
+  let data;
+  try {
+    data = await request(server, username, password);
+  } catch (err) {
+    if (err.statusCode === 401 || err.statusCode === 403) throw rejectedError(err.message);
+    throw err;
+  }
   if (!data || !data.user_info) {
     throw new Error('Invalid response from server');
   }
@@ -250,8 +262,9 @@ export async function authenticate(server, username, password) {
   if (auth === false || String(auth) === '0') {
     throw rejectedError('Invalid username or password');
   }
-  if (String(status || '').toLowerCase() === 'disabled') {
-    throw rejectedError('This account is disabled');
+  // These accounts can still sign in, but nothing would play
+  if (/^(expired|banned|disabled)$/i.test(status || '')) {
+    throw rejectedError(`This account is ${status.toLowerCase()}`);
   }
   return data;
 }

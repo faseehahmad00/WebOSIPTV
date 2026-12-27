@@ -59,7 +59,7 @@ If you gave the TV a different device name, use `./scripts/tv-run.sh YOUR_DEVICE
 
 ### 5. Sign in
 
-Enter any playlist name, then your server URL (for example `http://example.com:8080`), username and password. Your login stays saved when the TV is switched off or your provider can't be reached.
+Enter any playlist name, then your server URL (for example `http://example.com:8080`), username and password. Your login stays saved when the TV is switched off, or when your provider can't be reached or refuses it. Only **Logout** removes it.
 
 ## Settings
 

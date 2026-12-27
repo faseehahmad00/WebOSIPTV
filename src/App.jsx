@@ -18,7 +18,7 @@ import ContinueWatching from './screens/ContinueWatching';
 import ConnectionError from './screens/ConnectionError';
 import Themes from './screens/Themes';
 import { AUTH_REJECTED, authenticate, createXtreamClient, ensureWebOSProxy } from './api/xtream';
-import { getSession } from './storage/session';
+import { getSession, isSessionUnreadable } from './storage/session';
 import { bindRemoteKeys, focusSelector, rememberFocus, returnFocus, KEY } from './navigation/focus';
 import { CatalogProvider, useCatalog } from './catalog/CatalogContext';
 import { registerWatching } from './storage/checkpoints';
@@ -445,10 +445,11 @@ function wait(ms) {
 }
 
 export default function App() {
-  /** 'starting' | 'unreachable' | 'login' | 'rejected' | 'editLogin' | 'ready' */
+  /** 'starting' | 'failed' | 'login' | 'editLogin' | 'ready' */
   const [phase, setPhase] = useState('starting');
   const [startupMessage, setStartupMessage] = useState('Starting HomeTV…');
-  const [loginNotice, setLoginNotice] = useState('');
+  /** Why the provider refused the saved login; empty when it could not be reached */
+  const [refusal, setRefusal] = useState('');
   const [session, setSession] = useState(null);
   const [exitConfirm, setExitConfirm] = useState(false);
   /** Changes whenever a startup check is replaced, so its late results are ignored */
@@ -473,6 +474,7 @@ export default function App() {
       return;
     }
     setStartupMessage('Starting HomeTV…');
+    setRefusal('');
     setPhase('starting');
 
     const attempt = () =>
@@ -491,8 +493,8 @@ export default function App() {
           // Only the provider saying no is final. The saved login is kept either way.
           if (!isCurrent() || !err || err.code !== AUTH_REJECTED) return;
           checkRef.current++;
-          setLoginNotice(`Your provider rejected this login: ${err.message}. Check the details below.`);
-          setPhase('rejected');
+          setRefusal(err.message);
+          setPhase('failed');
         }
       );
 
@@ -505,7 +507,7 @@ export default function App() {
       await Promise.race([attempt(), wait(STARTUP_ATTEMPT_MS)]);
       if (!isCurrent()) return;
     }
-    setPhase('unreachable');
+    setPhase('failed');
   }, []);
 
   useEffect(() => {
@@ -565,9 +567,10 @@ export default function App() {
     );
   } else if (phase === 'starting') {
     content = <Loader fullScreen message={startupMessage} />;
-  } else if (phase === 'unreachable') {
+  } else if (phase === 'failed') {
     content = (
       <ConnectionError
+        refusal={refusal}
         onRetry={checkSavedLogin}
         onEditLogin={() => {
           checkRef.current++;
@@ -583,22 +586,20 @@ export default function App() {
         mode="edit"
         initial={getSession()}
         onSuccess={startSession}
-        onCancel={() => setPhase('unreachable')}
+        onCancel={() => setPhase('failed')}
       />
     );
-  } else if (phase === 'rejected') {
+  } else {
     content = (
       <Login
-        key="rejected"
-        mode="edit"
-        initial={getSession()}
-        notice={loginNotice}
+        key="login"
+        notice={
+          isSessionUnreadable() ? 'Your saved login could not be read. Please enter it again.' : ''
+        }
         onSuccess={startSession}
         onRequestExit={requestExit}
       />
     );
-  } else {
-    content = <Login key="login" onSuccess={startSession} onRequestExit={requestExit} />;
   }
 
   return (
