@@ -32,29 +32,63 @@ let lastNavAt = 0;
 let lastNavKey = 0;
 let lastHovered = null;
 const NAV_COOLDOWN_MS = 120;
-let scrollIntoViewSupportsOptions = null;
 
-function canScrollIntoViewOptions() {
-  if (scrollIntoViewSupportsOptions != null) return scrollIntoViewSupportsOptions;
-  // Options object support landed around Chrome 61; earlier engines coerce objects to true.
-  try {
-    const m = (navigator.userAgent || '').match(/Chrome\/(\d+)/);
-    const major = m ? parseInt(m[1], 10) : 999;
-    scrollIntoViewSupportsOptions = !(major > 0 && major < 61);
-  } catch (e) {
-    scrollIntoViewSupportsOptions = false;
-  }
-  return scrollIntoViewSupportsOptions;
+/**
+ * Area the active key handler owns. Overlays (player, dialogs) pass a `root`
+ * element or getter so the page behind them can't take focus or clicks.
+ * Returns null while an overlay's element is missing.
+ */
+function handlerRoot(cfg) {
+  if (!cfg || !cfg.root) return document;
+  return typeof cfg.root === 'function' ? cfg.root() || null : cfg.root;
 }
 
+function activeRoot() {
+  return handlerRoot(topHandler());
+}
+
+/** Pages focus themselves after loading; that must not reach into an open overlay. */
+function pageRoot() {
+  const cfg = topHandler();
+  return cfg && cfg.root ? null : document;
+}
+
+/** Room kept around a focused element; more above it so section headings stay visible. */
+const SCROLL_PAD_TOP = 64;
+const SCROLL_PAD = 24;
+
+function isScrollable(value) {
+  return value === 'auto' || value === 'scroll' || value === 'overlay';
+}
+
+/**
+ * Scroll only real scroll panes, by the smallest amount. Element.scrollIntoView
+ * also moves overflow:hidden parents, which pushes screen headers out of view,
+ * and Chromium 53 ignores its options.
+ */
 function scrollFocusIntoView(el) {
-  if (!el || typeof el.scrollIntoView !== 'function') return;
-  if (canScrollIntoViewOptions()) {
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    return;
+  let pane = el && el.parentElement;
+  while (pane && pane !== document.body && pane !== document.documentElement) {
+    const style = window.getComputedStyle(pane);
+    const r = el.getBoundingClientRect();
+    const p = pane.getBoundingClientRect();
+    if (isScrollable(style.overflowY) && pane.scrollHeight > pane.clientHeight) {
+      if (r.top < p.top + SCROLL_PAD_TOP) pane.scrollTop -= p.top + SCROLL_PAD_TOP - r.top;
+      else if (r.bottom > p.bottom - SCROLL_PAD) pane.scrollTop += r.bottom - p.bottom + SCROLL_PAD;
+    }
+    if (isScrollable(style.overflowX) && pane.scrollWidth > pane.clientWidth) {
+      if (r.left < p.left + SCROLL_PAD) pane.scrollLeft -= p.left + SCROLL_PAD - r.left;
+      else if (r.right > p.right - SCROLL_PAD) pane.scrollLeft += r.right - p.right + SCROLL_PAD;
+    }
+    pane = pane.parentElement;
   }
-  // Chrome 53–60: boolean only — false ≈ align without jumping to top
-  el.scrollIntoView(false);
+}
+
+function focusEl(el) {
+  // Chromium 53 ignores the option and scrolls natively
+  el.focus({ preventScroll: true });
+  scrollFocusIntoView(el);
+  return el;
 }
 
 function isVisible(el) {
@@ -65,7 +99,8 @@ function isVisible(el) {
   return rect.width > 0 && rect.height > 0;
 }
 
-export function getFocusables(root = document) {
+export function getFocusables(root = activeRoot()) {
+  if (!root) return [];
   return Array.from(root.querySelectorAll('[data-focusable="true"]')).filter(
     (el) => !el.hasAttribute('disabled') && isVisible(el)
   );
@@ -115,9 +150,7 @@ function moveFocusInPosterGrid(dir, current) {
   const grid = current.closest && current.closest('.grid');
   if (!grid) return undefined;
 
-  const items = Array.from(grid.querySelectorAll('[data-focusable="true"]')).filter(
-    (el) => !el.hasAttribute('disabled') && isVisible(el)
-  );
+  const items = getFocusables(grid).filter((el) => el.classList.contains('poster-card'));
   const idx = items.indexOf(current);
   if (idx < 0 || items.length < 2) return undefined;
 
@@ -153,22 +186,32 @@ function moveFocusInPosterGrid(dir, current) {
   if (nextIdx < 0 || nextIdx >= items.length) return current;
   const best = items[nextIdx];
   if (!best || best === current) return current;
-  best.focus();
-  scrollFocusIntoView(best);
-  return best;
+  return focusEl(best);
 }
 
-export function moveFocus(dir, root = document) {
+/** Left/right inside a horizontal row stays in that row until its end. */
+function moveFocusInRow(dir, current) {
+  if (dir !== 'left' && dir !== 'right') return undefined;
+  const row = current.closest && current.closest('.row-scroll');
+  if (!row) return undefined;
+  const items = getFocusables(row);
+  const next = items[items.indexOf(current) + (dir === 'right' ? 1 : -1)];
+  if (next) return focusEl(next);
+  return dir === 'right' ? current : undefined;
+}
+
+export function moveFocus(dir, root = activeRoot()) {
   const items = getFocusables(root);
   if (!items.length) return null;
 
   const active = document.activeElement;
   let current = items.includes(active) ? active : null;
   if (!current) {
-    current = items[0];
-    current.focus();
-    return current;
+    return focusEl(items[0]);
   }
+
+  const rowResult = moveFocusInRow(dir, current);
+  if (rowResult !== undefined) return rowResult;
 
   if ((current.classList && current.classList.contains('poster-card')) || (current.closest && current.closest('.grid'))) {
     const gridResult = moveFocusInPosterGrid(dir, current);
@@ -187,29 +230,29 @@ export function moveFocus(dir, root = document) {
     }
   }
 
-  if (best) {
-    best.focus();
-    scrollFocusIntoView(best);
-  }
+  if (best) focusEl(best);
   return best;
 }
 
-export function focusFirst(root = document) {
+export function focusFirst(root = pageRoot()) {
   const items = getFocusables(root);
-  if (items[0]) {
-    items[0].focus();
-    return items[0];
-  }
-  return null;
+  return items[0] ? focusEl(items[0]) : null;
 }
 
-export function focusSelector(selector, root = document) {
-  const el = (root || document).querySelector(selector);
-  if (el && isVisible(el)) {
-    el.focus();
-    return el;
-  }
+export function focusSelector(selector, root = pageRoot()) {
+  if (!root) return null;
+  const el = root.querySelector(selector);
+  if (el && isVisible(el)) return focusEl(el);
   return focusFirst(root);
+}
+
+/** Return focus to an element that had it earlier, if it is still on screen. */
+export function restoreFocus(el) {
+  const root = pageRoot();
+  const active = document.activeElement;
+  if (!root || (active && active !== document.body && root.contains(active))) return;
+  if (el && root.contains(el) && !el.hasAttribute('disabled') && isVisible(el)) focusEl(el);
+  else focusFirst(root);
 }
 
 function topHandler() {
@@ -247,7 +290,7 @@ function onDocumentKeyDown(e) {
   const cfg = topHandler();
   if (!cfg) return;
 
-  const root = cfg.root;
+  const root = handlerRoot(cfg);
   const isArrow =
     code === KEY.LEFT || code === KEY.RIGHT || code === KEY.UP || code === KEY.DOWN;
 
@@ -278,7 +321,13 @@ function onDocumentKeyDown(e) {
       cfg.onEnter(e);
     } else {
       const el = document.activeElement;
-      if (el && el.getAttribute('data-focusable') === 'true' && typeof el.click === 'function') {
+      if (
+        el &&
+        root &&
+        root.contains(el) &&
+        el.getAttribute('data-focusable') === 'true' &&
+        typeof el.click === 'function'
+      ) {
         el.click();
       }
     }
@@ -308,10 +357,12 @@ function onDocumentKeyDown(e) {
 function onMouseOver(e) {
   const focusable = findFocusableFrom(e.target);
   if (!focusable || !isVisible(focusable)) return;
+  const root = activeRoot();
+  if (!root || !root.contains(focusable)) return;
   lastHovered = focusable;
   if (document.activeElement !== focusable) {
     try {
-      focusable.focus();
+      focusable.focus({ preventScroll: true });
     } catch (_) {
       /* ignore */
     }
@@ -321,7 +372,8 @@ function onMouseOver(e) {
 function onCursorStateChange(e) {
   const visible = e && e.detail && e.detail.visibility;
   if (visible) return;
-  if (lastHovered && isVisible(lastHovered)) {
+  const root = activeRoot();
+  if (lastHovered && root && root.contains(lastHovered) && isVisible(lastHovered)) {
     try {
       lastHovered.focus();
     } catch (_) {
@@ -332,7 +384,10 @@ function onCursorStateChange(e) {
 
 function onWheel(e) {
   const cfg = topHandler();
-  const from = lastHovered || document.activeElement || e.target;
+  const root = handlerRoot(cfg);
+  if (!root) return;
+  const hovered = lastHovered && root.contains(lastHovered) ? lastHovered : null;
+  const from = hovered || document.activeElement || e.target;
   const scrollable = findScrollable(from);
   const delta = e.deltaY != null ? e.deltaY : -(e.wheelDelta || 0);
 
@@ -347,7 +402,7 @@ function onWheel(e) {
 
   if (cfg) {
     e.preventDefault();
-    moveFocus(delta > 0 ? 'down' : 'up', cfg.root);
+    moveFocus(delta > 0 ? 'down' : 'up', root);
   }
 }
 
@@ -361,6 +416,10 @@ function ensureListener() {
   listenerAttached = true;
 }
 
+/**
+ * Handle remote keys until the returned function is called; the latest binding
+ * wins. `root` (an element, or a getter for one) limits focus to that element.
+ */
 export function bindRemoteKeys(opts = {}) {
   const entry = {
     onBack: opts.onBack,

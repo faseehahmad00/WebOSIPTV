@@ -1,4 +1,5 @@
 import { storageKey, removeStorageKey } from './keys';
+import { resetCheckpointCache } from './checkpoints';
 
 const SESSION_KEY = storageKey('session');
 
@@ -29,9 +30,11 @@ export function clearSession() {
   removeStorageKey('session');
 }
 
+/** Logout: removes the login and everything tied to it. The theme belongs to the TV and stays. */
 export function clearAllUserData() {
   clearSession();
   removeStorageKey('favorites');
   removeStorageKey('checkpoints');
+  resetCheckpointCache();
   removeStorageKey('search_recent');
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { createPlayerController } from '../player/html5';
-import { bindRemoteKeys, KEY, focusFirst } from '../navigation/focus';
+import { bindRemoteKeys, KEY, focusSelector } from '../navigation/focus';
 import { saveCheckpoint, removeCheckpoint, isNearlyFinished, registerWatching } from '../storage/checkpoints';
 import { toast } from './Toast';
 import { Icon } from './Icons';
@@ -74,14 +74,19 @@ export default function Player({
   const scrubCommitTimer = useRef(null);
   const lastCommitAt = useRef(0);
   const sliderPctRef = useRef(0);
-  const itemRef = useRef(item);
-  itemRef.current = item;
+  /**
+   * The item the current controller is playing. Set when playback starts, not on
+   * render: when the episode changes, the old one must still be saved as itself.
+   */
+  const playingRef = useRef(item);
+  const overlayRef = useRef(null);
+  const controlsVisibleRef = useRef(true);
   const currentRef = useRef(startPosition || 0);
   const durationUiRef = useRef(0);
 
   const persistProgress = useCallback((force = false) => {
     try {
-      const it = itemRef.current;
+      const it = playingRef.current;
       if (!it || it.live || it.type === 'live') return;
       if (!it.type || it.id == null || it.id === '') return;
 
@@ -162,9 +167,22 @@ export default function Player({
   const urlList = item.urlList && item.urlList.length ? item.urlList : [item.url];
 
   const bumpControls = useCallback(() => {
+    controlsVisibleRef.current = true;
     setControlsVisible(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setControlsVisible(false), 4500);
+    hideTimer.current = setTimeout(() => {
+      controlsVisibleRef.current = false;
+      setControlsVisible(false);
+    }, 4500);
+  }, []);
+
+  /** Focus play/pause unless a player control already has focus. */
+  const ensurePlayerFocus = useCallback(() => {
+    const root = overlayRef.current;
+    if (!root) return;
+    const el = document.activeElement;
+    if (el && root.contains(el) && !el.disabled) return;
+    focusSelector('[data-player-play="true"]', root);
   }, []);
 
   const syncPaused = useCallback(() => {
@@ -243,6 +261,7 @@ export default function Player({
   useEffect(() => {
     let cancelled = false;
     let retrying = false;
+    playingRef.current = item;
     resumeAtRef.current = startPosition || 0;
     currentRef.current = startPosition || 0;
     urlIndexRef.current = 0;
@@ -251,6 +270,8 @@ export default function Player({
     setSliderPct(0);
     setDuration(0);
     durationRef.current = 0;
+    durationUiRef.current = 0;
+    const focusTimer = setTimeout(ensurePlayerFocus, 40);
 
     // Ensure continue-watching has this title as soon as player opens
     try {
@@ -288,7 +309,7 @@ export default function Player({
       },
       onEnded: () => {
         if (cancelled) return;
-        const it = itemRef.current;
+        const it = item;
         const t = Math.max(currentRef.current || 0, resumeAtRef.current || 0);
         const d = Math.max(durationRef.current || 0, durationUiRef.current || 0);
         const aliveMs = Date.now() - (openedAtRef.current || 0);
@@ -453,18 +474,32 @@ export default function Player({
         setBuffering(false);
         setPaused(false);
         bumpControls();
-        setTimeout(() => focusFirst(), 80);
+        setTimeout(ensurePlayerFocus, 80);
       } catch (e) {
         if (!cancelled) await runRetries(e?.message || 'Failed to start playback');
       }
     })();
 
+    const togglePlayback = () => {
+      const wasPlaying = controller.isPlaying();
+      controller.togglePlay();
+      syncPaused();
+      if (wasPlaying) persistProgressRef.current(true);
+    };
+
     const unbind = bindRemoteKeys({
+      root: () => overlayRef.current,
       onBack: () => {
         exitPlayerRef.current();
       },
       onArrow: (dir) => {
+        const wasHidden = !controlsVisibleRef.current;
         bumpControls();
+        if (wasHidden) {
+          // First press only brings the controls back
+          setTimeout(ensurePlayerFocus, 40);
+          return true;
+        }
         const el = document.activeElement;
         if (!item.live && el && el.classList.contains('player-seek') && (dir === 'left' || dir === 'right')) {
           const d = durationRef.current;
@@ -476,8 +511,11 @@ export default function Player({
         return false;
       },
       onEnter: () => {
+        const wasHidden = !controlsVisibleRef.current;
         bumpControls();
-        const el = document.activeElement;
+        const root = overlayRef.current;
+        const active = document.activeElement;
+        const el = !wasHidden && root && active && root.contains(active) ? active : null;
         if (el && el.classList.contains('player-seek')) {
           if (scrubCommitTimer.current) {
             clearTimeout(scrubCommitTimer.current);
@@ -495,10 +533,8 @@ export default function Player({
           el.click();
           return;
         }
-        const wasPlaying = controller.isPlaying();
-        controller.togglePlay();
-        syncPaused();
-        if (wasPlaying) persistProgressRef.current(true);
+        togglePlayback();
+        setTimeout(ensurePlayerFocus, 40);
       },
       onMedia: (code) => {
         bumpControls();
@@ -510,10 +546,7 @@ export default function Player({
           setPaused(true);
           persistProgressRef.current(true);
         } else if (code === KEY.PLAY_PAUSE || code === KEY.MEDIA_PLAY_PAUSE) {
-          const wasPlaying = controller.isPlaying();
-          controller.togglePlay();
-          syncPaused();
-          if (wasPlaying) persistProgressRef.current(true);
+          togglePlayback();
         } else if (code === KEY.STOP) {
           exitPlayerRef.current();
         } else if (code === KEY.YELLOW) {
@@ -534,6 +567,7 @@ export default function Player({
 
     return () => {
       cancelled = true;
+      clearTimeout(focusTimer);
       clearInterval(checkpointTimer);
       try {
         persistProgressRef.current(true);
@@ -611,6 +645,7 @@ export default function Player({
 
   return (
     <div
+      ref={overlayRef}
       className="player-overlay"
       onMouseMove={bumpControls}
       onClick={() => {
@@ -681,6 +716,8 @@ export default function Player({
             type="button"
             className="player-play-btn focusable"
             data-focusable="true"
+            data-player-play="true"
+            aria-label={paused ? 'Play' : 'Pause'}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();

@@ -157,6 +157,11 @@ export function removeCheckpoint(type, id, extra = '') {
   writeStore(all);
 }
 
+/** Forget the in-memory copy, so data removed from storage isn't written back. */
+export function resetCheckpointCache() {
+  memoryCache = null;
+}
+
 export function clearAllCheckpoints() {
   writeStore({});
 }
