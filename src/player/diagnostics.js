@@ -52,7 +52,8 @@ export function sanitizePlaybackUrl(url) {
   const [, scheme, host, path, rest] = parts;
   const query = rest ? '?***' : '';
   if (READABLE_HOSTS.indexOf(host.toLowerCase().replace(/:\d+$/, '')) >= 0) {
-    return `${scheme}${host}${path}${query}`;
+    const shown = path.replace(/\/(movie|series|live)\/[^/]+\/[^/]+\//i, '/$1/***/***/');
+    return `${scheme}${host.replace(/^.*@/, '')}${shown}${query}`;
   }
   const xtream = path.match(/\/(movie|series|live)\/[^/]+\/[^/]+\/([^/]+)$/i);
   if (xtream) return `${scheme}***/${xtream[1]}/***/***/${xtream[2]}${query}`;
