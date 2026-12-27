@@ -1,0 +1,5 @@
+{
+  "name": "com.hometv.webosiptv.proxy",
+  "main": "proxy.js",
+  "version": "1.0.4"
+}

@@ -1,0 +1,824 @@
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { createPlayerController } from '../player/html5';
+import { bindRemoteKeys, KEY, focusFirst } from '../navigation/focus';
+import { saveCheckpoint, removeCheckpoint, isNearlyFinished, registerWatching } from '../storage/checkpoints';
+import { toast } from './Toast';
+import { Icon } from './Icons';
+import './Player.css';
+
+function isHlsCandidate(url) {
+  return /\.m3u8(\?|#|$)/i.test(String(url || ''));
+}
+
+const RETRY_DELAYS_MS = [10000, 20000, 3000];
+/** Save often — 2 min alone is too sparse if pause hooks miss */
+const CHECKPOINT_INTERVAL_MS = 30 * 1000;
+const DEBUG_STORAGE_KEY = 'hometv.debugPlayback';
+
+function readDebugFlag() {
+  try {
+    return localStorage.getItem(DEBUG_STORAGE_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function writeDebugFlag(value) {
+  try {
+    localStorage.setItem(DEBUG_STORAGE_KEY, value ? '1' : '0');
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+function formatTime(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export default function Player({
+  item,
+  startPosition = 0,
+  onClose,
+  onSwitchEpisode,
+  onSwitchChannel,
+}) {
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [buffering, setBuffering] = useState(false);
+  const [current, setCurrent] = useState(startPosition || 0);
+  const [duration, setDuration] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [retryLabel, setRetryLabel] = useState('');
+  const [sliderPct, setSliderPct] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [debugEnabled, setDebugEnabled] = useState(() => readDebugFlag());
+  const [diagnostics, setDiagnostics] = useState({
+    entries: [],
+    context: { url: '', urlKind: 'unknown', playerType: 'unknown', live: false },
+  });
+
+  const playerRef = useRef(null);
+  const hideTimer = useRef(null);
+  const resumeAtRef = useRef(startPosition || 0);
+  const urlIndexRef = useRef(0);
+  const draggingRef = useRef(false);
+  const durationRef = useRef(0);
+  const scrubCommitTimer = useRef(null);
+  const lastCommitAt = useRef(0);
+  const sliderPctRef = useRef(0);
+  const itemRef = useRef(item);
+  itemRef.current = item;
+  const currentRef = useRef(startPosition || 0);
+  const durationUiRef = useRef(0);
+
+  const persistProgress = useCallback((force = false) => {
+    try {
+      const it = itemRef.current;
+      if (!it || it.live || it.type === 'live') return;
+      if (!it.type || it.id == null || it.id === '') return;
+
+      const p = playerRef.current;
+      // Prefer UI clock (what the user sees) — most reliable on TV HTML5
+      let t = Math.max(Number(currentRef.current) || 0, Number(resumeAtRef.current) || 0);
+      try {
+        if (p) {
+          const pt = p.getCurrentTime();
+          if (Number.isFinite(pt) && pt > 0) t = Math.max(t, pt);
+        }
+      } catch (_) {
+        /* keep UI time */
+      }
+
+      let d = Math.max(Number(durationRef.current) || 0, Number(durationUiRef.current) || 0);
+      try {
+        if (p) {
+          const pd = p.getDuration();
+          if (Number.isFinite(pd) && pd > 0) d = Math.max(d, pd);
+        }
+      } catch (_) {
+        /* ignore */
+      }
+
+      if (!force && t < 5) return;
+
+      const ok = saveCheckpoint({
+        type: it.type,
+        id: it.id,
+        extra: it.extra || '',
+        title: it.title || '',
+        poster: it.poster || '',
+        url: it.url || '',
+        ext: it.ext || '',
+        position: t,
+        duration: d,
+        seriesId: it.seriesId || '',
+        season: it.season || '',
+        episodeNum: it.episodeNum || '',
+        seriesTitle: it.seriesTitle || '',
+      });
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }, []);
+
+  const exitPlayer = useCallback(() => {
+    try {
+      persistProgress(true);
+    } catch (_) {
+      /* ignore */
+    }
+    try {
+      playerRef.current?.close();
+    } catch (_) {
+      /* ignore */
+    }
+    onClose();
+  }, [onClose, persistProgress]);
+
+  const exitPlayerRef = useRef(exitPlayer);
+  exitPlayerRef.current = exitPlayer;
+  const persistProgressRef = useRef(persistProgress);
+  persistProgressRef.current = persistProgress;
+  const openedAtRef = useRef(0);
+
+  const playlist = item.playlist || null;
+  const playlistIndex = typeof item.playlistIndex === 'number' ? item.playlistIndex : -1;
+  const hasPrevEp = playlist && playlistIndex > 0;
+  const hasNextEp = playlist && playlistIndex >= 0 && playlistIndex < playlist.length - 1;
+  const isSeries = !!playlist;
+  const channelList = item.channelList || null;
+  const channelIndex = typeof item.channelIndex === 'number' ? item.channelIndex : -1;
+  const hasPrevCh = channelList && channelIndex > 0;
+  const hasNextCh = channelList && channelIndex >= 0 && channelIndex < channelList.length - 1;
+  const urlList = item.urlList && item.urlList.length ? item.urlList : [item.url];
+
+  const bumpControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setControlsVisible(false), 4500);
+  }, []);
+
+  const syncPaused = useCallback(() => {
+    const p = playerRef.current;
+    if (p) setPaused(!p.isPlaying());
+  }, []);
+
+  const toggleDiagnostics = useCallback(() => {
+    setDebugEnabled((prev) => {
+      const next = !prev;
+      writeDebugFlag(next);
+      return next;
+    });
+    bumpControls();
+  }, [bumpControls]);
+
+  const setPct = useCallback((pct) => {
+    const clamped = Math.max(0, Math.min(100, pct));
+    sliderPctRef.current = clamped;
+    setSliderPct(clamped);
+    return clamped;
+  }, []);
+
+  const commitSeekSeconds = useCallback(
+    (sec) => {
+      if (item.live) return;
+      const p = playerRef.current;
+      if (!p || !p.isPrepared()) return;
+      const now = Date.now();
+      if (now - lastCommitAt.current < 200) return;
+      lastCommitAt.current = now;
+
+      const d = durationRef.current || p.getDuration() || 0;
+      const target = Math.max(0, d > 0 ? Math.min(sec, d - 1) : sec);
+      resumeAtRef.current = target;
+      currentRef.current = target;
+      setCurrent(target);
+      if (d > 0) setPct(Math.min(100, (target / d) * 100));
+      p.seekTo(target, { fromUser: true });
+      bumpControls();
+    },
+    [item.live, bumpControls, setPct]
+  );
+
+  const doSeekBy = useCallback(
+    (delta) => {
+      if (item.live) return;
+      const p = playerRef.current;
+      if (!p || !p.isPrepared()) return;
+      const base = p.getCurrentTime() || resumeAtRef.current || 0;
+      commitSeekSeconds(base + delta);
+    },
+    [item.live, commitSeekSeconds]
+  );
+
+  const previewPct = useCallback(
+    (pct) => {
+      draggingRef.current = true;
+      setDragging(true);
+      const clamped = setPct(pct);
+      const d = durationRef.current;
+      if (d > 0) setCurrent((clamped / 100) * d);
+      bumpControls();
+      if (scrubCommitTimer.current) clearTimeout(scrubCommitTimer.current);
+      scrubCommitTimer.current = setTimeout(() => {
+        const dur = durationRef.current;
+        if (dur > 0) commitSeekSeconds((clamped / 100) * dur);
+        draggingRef.current = false;
+        setDragging(false);
+        scrubCommitTimer.current = null;
+      }, 450);
+    },
+    [bumpControls, commitSeekSeconds, setPct]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    let retrying = false;
+    resumeAtRef.current = startPosition || 0;
+    currentRef.current = startPosition || 0;
+    urlIndexRef.current = 0;
+    setCurrent(startPosition || 0);
+    sliderPctRef.current = 0;
+    setSliderPct(0);
+    setDuration(0);
+    durationRef.current = 0;
+
+    // Ensure continue-watching has this title as soon as player opens
+    try {
+      if (item && !item.live && item.type !== 'live' && item.type && item.id != null) {
+        registerWatching({
+          type: item.type,
+          id: item.id,
+          extra: item.extra || '',
+          title: item.title || '',
+          poster: item.poster || '',
+          url: item.url || '',
+          ext: item.ext || '',
+          position: startPosition || 0,
+          duration: 0,
+          seriesId: item.seriesId || '',
+          season: item.season || '',
+          episodeNum: item.episodeNum || '',
+          seriesTitle: item.seriesTitle || '',
+          startAt: startPosition,
+        });
+      }
+    } catch (_) {
+      /* never block playback */
+    }
+
+    openedAtRef.current = Date.now();
+
+    const controller = createPlayerController({
+      onBuffering: (v) => {
+        if (!retrying) setBuffering(v);
+      },
+      onError: async (err) => {
+        if (cancelled || retrying) return;
+        await runRetries(String(err || 'Playback error'));
+      },
+      onEnded: () => {
+        if (cancelled) return;
+        const it = itemRef.current;
+        const t = Math.max(currentRef.current || 0, resumeAtRef.current || 0);
+        const d = Math.max(durationRef.current || 0, durationUiRef.current || 0);
+        const aliveMs = Date.now() - (openedAtRef.current || 0);
+
+        // Ignore bogus ended events early (common with some Xtream streams)
+        if (aliveMs < 20000 && !isNearlyFinished(t, d)) {
+          try {
+            persistProgressRef.current(true);
+          } catch (_) {
+            /* ignore */
+          }
+          return;
+        }
+
+        if (it && !it.live && isNearlyFinished(t, d)) {
+          removeCheckpoint(it.type, it.id, it.extra || '');
+        } else if (it && !it.live) {
+          try {
+            persistProgressRef.current(true);
+          } catch (_) {
+            /* ignore */
+          }
+        }
+        if (hasNextEp && onSwitchEpisode) {
+          onSwitchEpisode(playlist[playlistIndex + 1], playlistIndex + 1, playlist);
+          return;
+        }
+        exitPlayerRef.current();
+      },
+      onTimeUpdate: (t, d) => {
+        if (draggingRef.current) return;
+        if (d > 0) {
+          durationRef.current = d;
+          durationUiRef.current = d;
+          setDuration(d);
+        }
+        currentRef.current = t;
+        setCurrent(t);
+        resumeAtRef.current = t;
+        if (d > 0) setPct(Math.min(100, (t / d) * 100));
+      },
+      onDiagnostics: (next) => {
+        setDiagnostics(next);
+      },
+    });
+    playerRef.current = controller;
+
+    // Periodic continue-watching save (every 2 minutes)
+    const checkpointTimer = setInterval(() => {
+      if (cancelled) return;
+      persistProgressRef.current();
+    }, CHECKPOINT_INTERVAL_MS);
+
+    async function tryOpen(url, startAt) {
+      await controller.open(url, {
+        live: !!item.live,
+        startAt: item.live ? 0 : startAt,
+        hls: isHlsCandidate(url),
+      });
+    }
+
+    async function openFailFast(startAt) {
+      let lastError = null;
+      for (let i = 0; i < urlList.length; i++) {
+        if (cancelled) return;
+        const url = urlList[i] || item.url;
+        urlIndexRef.current = i;
+        try {
+          await tryOpen(url, startAt);
+          return;
+        } catch (e) {
+          lastError = e;
+          try {
+            controller.close();
+          } catch (_) {
+            /* ignore */
+          }
+        }
+      }
+      throw lastError || new Error('All stream URLs failed');
+    }
+
+    async function runRetries(reason) {
+      if (retrying || cancelled) return;
+      retrying = true;
+      const startAt = item.live ? 0 : resumeAtRef.current || 0;
+      let lastError = reason;
+      try {
+        controller.close();
+      } catch (_) {
+        /* ignore */
+      }
+
+      for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+        if (cancelled) return;
+        const delay = RETRY_DELAYS_MS[attempt - 1];
+        setRetryLabel(`Failed — retry ${attempt}/3 in ${Math.round(delay / 1000)}s…`);
+        setBuffering(true);
+        await sleep(delay);
+        if (cancelled) return;
+
+        setRetryLabel(`Retrying ${attempt}/3…`);
+        try {
+          if (urlList.length > 1) {
+            urlIndexRef.current = (urlIndexRef.current + 1) % urlList.length;
+            const rotated = [
+              ...urlList.slice(urlIndexRef.current),
+              ...urlList.slice(0, urlIndexRef.current),
+            ];
+            let opened = false;
+            let err = null;
+            for (let i = 0; i < rotated.length; i++) {
+              try {
+                await tryOpen(rotated[i], startAt);
+                opened = true;
+                break;
+              } catch (e) {
+                err = e;
+                try {
+                  controller.close();
+                } catch (_) {
+                  /* ignore */
+                }
+              }
+            }
+            if (!opened) throw err || new Error('Retry failed');
+          } else {
+            await tryOpen(item.url, startAt);
+          }
+          setRetryLabel('');
+          setBuffering(false);
+          setPaused(false);
+          retrying = false;
+          bumpControls();
+          return;
+        } catch (e) {
+          lastError = e?.message || String(e);
+          try {
+            controller.close();
+          } catch (_) {
+            /* ignore */
+          }
+        }
+      }
+      setRetryLabel('');
+      setBuffering(false);
+      retrying = false;
+      try {
+        controller.close();
+      } catch (_) {
+        /* ignore */
+      }
+      toast(lastError || 'Playback failed after 3 retries', 'error');
+    }
+
+    (async () => {
+      setRetryLabel('');
+      setBuffering(true);
+      try {
+        await openFailFast(resumeAtRef.current);
+        if (cancelled) return;
+        setBuffering(false);
+        setPaused(false);
+        bumpControls();
+        setTimeout(() => focusFirst(), 80);
+      } catch (e) {
+        if (!cancelled) await runRetries(e?.message || 'Failed to start playback');
+      }
+    })();
+
+    const unbind = bindRemoteKeys({
+      onBack: () => {
+        exitPlayerRef.current();
+      },
+      onArrow: (dir) => {
+        bumpControls();
+        const el = document.activeElement;
+        if (!item.live && el && el.classList.contains('player-seek') && (dir === 'left' || dir === 'right')) {
+          const d = durationRef.current;
+          const stepPct = d > 0 ? Math.max(0.5, (30 / d) * 100) : 2;
+          const next = sliderPctRef.current + (dir === 'right' ? stepPct : -stepPct);
+          previewPct(next);
+          return true; // consume — don't move focus
+        }
+        return false;
+      },
+      onEnter: () => {
+        bumpControls();
+        const el = document.activeElement;
+        if (el && el.classList.contains('player-seek')) {
+          if (scrubCommitTimer.current) {
+            clearTimeout(scrubCommitTimer.current);
+            scrubCommitTimer.current = null;
+          }
+          const d = durationRef.current;
+          if (d > 0 && draggingRef.current) {
+            commitSeekSeconds((sliderPctRef.current / 100) * d);
+            draggingRef.current = false;
+            setDragging(false);
+          }
+          return;
+        }
+        if (el && el.getAttribute('data-focusable') === 'true' && el.tagName !== 'INPUT') {
+          el.click();
+          return;
+        }
+        const wasPlaying = controller.isPlaying();
+        controller.togglePlay();
+        syncPaused();
+        if (wasPlaying) persistProgressRef.current(true);
+      },
+      onMedia: (code) => {
+        bumpControls();
+        if (code === KEY.PLAY) {
+          controller.play();
+          setPaused(false);
+        } else if (code === KEY.PAUSE) {
+          controller.pause();
+          setPaused(true);
+          persistProgressRef.current(true);
+        } else if (code === KEY.PLAY_PAUSE || code === KEY.MEDIA_PLAY_PAUSE) {
+          const wasPlaying = controller.isPlaying();
+          controller.togglePlay();
+          syncPaused();
+          if (wasPlaying) persistProgressRef.current(true);
+        } else if (code === KEY.STOP) {
+          exitPlayerRef.current();
+        } else if (code === KEY.YELLOW) {
+          toggleDiagnostics();
+        } else if (code === KEY.FF && !item.live) {
+          doSeekBy(30);
+        } else if (code === KEY.REW && !item.live) {
+          doSeekBy(-30);
+        } else if ((code === KEY.CH_UP || code === KEY.CH_DOWN) && channelList) {
+          const delta = code === KEY.CH_UP ? 1 : -1;
+          const next = channelIndex + delta;
+          if (next >= 0 && next < channelList.length && onSwitchChannel) {
+            onSwitchChannel(channelList[next], next, channelList);
+          }
+        }
+      },
+    });
+
+    return () => {
+      cancelled = true;
+      clearInterval(checkpointTimer);
+      try {
+        persistProgressRef.current(true);
+      } catch (_) {
+        /* ignore */
+      }
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+      if (scrubCommitTimer.current) clearTimeout(scrubCommitTimer.current);
+      unbind();
+      try {
+        controller.close();
+      } catch (_) {
+        /* ignore */
+      }
+    };
+  }, [item.url, item.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Any pause (UI / remote) → save continue watching
+  useEffect(() => {
+    if (!paused || item.live || item.type === 'live') return undefined;
+    const t = setTimeout(() => {
+      try {
+        persistProgressRef.current(true);
+      } catch (_) {
+        /* ignore */
+      }
+    }, 80);
+    return () => clearTimeout(t);
+  }, [paused, item.live, item.type]);
+
+  function onSliderInput(e) {
+    const pct = Number(e.target.value);
+    draggingRef.current = true;
+    setDragging(true);
+    setPct(pct);
+    const d = durationRef.current;
+    if (d > 0) {
+      const next = (pct / 100) * d;
+      currentRef.current = next;
+      setCurrent(next);
+    }
+    bumpControls();
+  }
+
+  function onSliderCommit(e) {
+    const pct = setPct(Number(e.target.value));
+    const d = durationRef.current;
+    if (d > 0) commitSeekSeconds((pct / 100) * d);
+    draggingRef.current = false;
+    setDragging(false);
+  }
+
+  function switchEpisode(delta) {
+    if (!playlist || !onSwitchEpisode) return;
+    const next = playlistIndex + delta;
+    if (next < 0 || next >= playlist.length) return;
+    persistProgress(true);
+    onSwitchEpisode(playlist[next], next, playlist);
+  }
+
+  function switchChannel(delta) {
+    if (!channelList || !onSwitchChannel) return;
+    const next = channelIndex + delta;
+    if (next < 0 || next >= channelList.length) return;
+    onSwitchChannel(channelList[next], next, channelList);
+  }
+
+  const displayCurrent = dragging
+    ? duration > 0
+      ? (sliderPct / 100) * duration
+      : current
+    : current;
+  const debugEntries = diagnostics.entries || [];
+  const debugContext = diagnostics.context || {};
+
+  return (
+    <div
+      className="player-overlay"
+      onMouseMove={bumpControls}
+      onClick={() => {
+        if (!controlsVisible) bumpControls();
+      }}
+    >
+      {buffering || retryLabel ? (
+        <div className="player-buffer">{retryLabel || 'Buffering…'}</div>
+      ) : null}
+
+      {debugEnabled ? (
+        <div className="player-diagnostics" aria-live="polite">
+          <div className="player-diagnostics-head">
+            <span>Diagnostics</span>
+            <span>{debugContext.playerType || 'unknown'}</span>
+          </div>
+          <div className="player-diagnostics-meta">
+            <div>{`url: ${debugContext.urlKind || 'unknown'}`}</div>
+            <div>{`live: ${debugContext.live ? 'yes' : 'no'}`}</div>
+            <div className="player-diagnostics-url">{debugContext.url || 'n/a'}</div>
+          </div>
+          <div className="player-diagnostics-log">
+            {debugEntries.length ? (
+              debugEntries.map((entry, idx) => (
+                <div key={`${entry.t}-${entry.event}-${idx}`} className="player-diagnostics-line">
+                  <span>{`${(entry.t / 1000).toFixed(1)}s`}</span>
+                  <span>{entry.event}</span>
+                  <span>{`ct=${entry.currentTime ?? 'n/a'}`}</span>
+                  <span>{`dur=${entry.duration ?? 'n/a'}`}</span>
+                  <span>{`rs=${entry.readyState}`}</span>
+                  <span>{`ns=${entry.networkState}`}</span>
+                  <span>{`err=${entry.errorCode || 0}`}</span>
+                  {entry.detail ? <span>{entry.detail}</span> : null}
+                </div>
+              ))
+            ) : (
+              <div className="player-diagnostics-line">No events yet</div>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      <div className={`player-ui ${controlsVisible ? 'is-visible' : 'is-hidden'}`}>
+        <div className="player-top">
+          <div className="player-top-left">
+            <button
+              type="button"
+              className="icon-btn player-back-icon focusable"
+              data-focusable="true"
+              aria-label="Back"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                exitPlayer();
+              }}
+            >
+              <Icon name="back" size={28} />
+            </button>
+            <div>
+              <div className="player-title">{item.title}</div>
+              {item.subtitle ? <div className="player-sub">{item.subtitle}</div> : null}
+            </div>
+          </div>
+        </div>
+
+        <div className="player-center-zone">
+          <button
+            type="button"
+            className="player-play-btn focusable"
+            data-focusable="true"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const p = playerRef.current;
+              const wasPlaying = p?.isPlaying?.();
+              p?.togglePlay();
+              syncPaused();
+              if (wasPlaying) persistProgress(true);
+              bumpControls();
+            }}
+          >
+            <Icon name={paused ? 'play' : 'pause'} size={44} />
+          </button>
+        </div>
+
+        <div className="player-bottom">
+          {!item.live ? (
+            <>
+              <div className="player-time-row">
+                <span>{formatTime(displayCurrent)}</span>
+                <span>{formatTime(duration)}</span>
+              </div>
+              <div className="player-seek-wrap">
+                <div className="player-seek-fill" style={{ width: `${sliderPct}%` }} />
+                <input
+                  type="range"
+                  className="player-seek focusable"
+                  data-focusable="true"
+                  min={0}
+                  max={100}
+                  step={0.05}
+                  value={sliderPct}
+                  onFocus={bumpControls}
+                  onMouseDown={() => {
+                    draggingRef.current = true;
+                    setDragging(true);
+                  }}
+                  onTouchStart={() => {
+                    draggingRef.current = true;
+                    setDragging(true);
+                  }}
+                  onInput={onSliderInput}
+                  onChange={onSliderCommit}
+                  onMouseUp={onSliderCommit}
+                  onTouchEnd={onSliderCommit}
+                  onBlur={() => {
+                    if (scrubCommitTimer.current) return;
+                    draggingRef.current = false;
+                    setDragging(false);
+                  }}
+                />
+              </div>
+
+              <div className="player-transport">
+                <button
+                  type="button"
+                  className="player-chip focusable"
+                  data-focusable="true"
+                  aria-label="Rewind 30 seconds"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    doSeekBy(-30);
+                  }}
+                >
+                  <Icon name="rewind" size={28} />
+                </button>
+
+                {isSeries ? (
+                  <button
+                    type="button"
+                    className="player-chip focusable"
+                    data-focusable="true"
+                    disabled={!hasPrevEp}
+                    aria-label="Previous episode"
+                    onClick={() => switchEpisode(-1)}
+                  >
+                    <Icon name="prev" size={26} />
+                    <span>Ep</span>
+                  </button>
+                ) : null}
+
+                {isSeries ? (
+                  <button
+                    type="button"
+                    className="player-chip focusable"
+                    data-focusable="true"
+                    disabled={!hasNextEp}
+                    aria-label="Next episode"
+                    onClick={() => switchEpisode(1)}
+                  >
+                    <span>Ep</span>
+                    <Icon name="next" size={26} />
+                  </button>
+                ) : null}
+
+                <button
+                  type="button"
+                  className="player-chip focusable"
+                  data-focusable="true"
+                  aria-label="Forward 30 seconds"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    doSeekBy(30);
+                  }}
+                >
+                  <Icon name="forward" size={28} />
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="player-transport player-live-transport">
+              <span className="badge">LIVE</span>
+              <button
+                type="button"
+                className="player-chip focusable"
+                data-focusable="true"
+                disabled={!hasPrevCh}
+                aria-label="Previous channel"
+                onClick={() => switchChannel(-1)}
+              >
+                <Icon name="prev" size={26} />
+              </button>
+              <button
+                type="button"
+                className="player-chip focusable"
+                data-focusable="true"
+                disabled={!hasNextCh}
+                aria-label="Next channel"
+                onClick={() => switchChannel(1)}
+              >
+                <Icon name="next" size={26} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

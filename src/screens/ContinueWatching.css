@@ -1,0 +1,27 @@
+.continue-screen {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.continue-list {
+  flex: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 8px 48px 40px;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+
+.continue-item {
+  width: 180px;
+  margin-right: 20px;
+  margin-bottom: 24px;
+}
+
+.continue-remove {
+  margin-top: 8px;
+  width: 180px;
+}

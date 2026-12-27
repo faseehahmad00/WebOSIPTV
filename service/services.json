@@ -1,0 +1,10 @@
+{
+  "id": "com.hometv.webosiptv.proxy",
+  "description": "Xtream API and image proxy for HomeTV",
+  "services": [
+    {
+      "name": "com.hometv.webosiptv.proxy",
+      "description": "Local HTTP proxy with CORS for packaged webOS app"
+    }
+  ]
+}

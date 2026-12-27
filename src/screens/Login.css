@@ -1,0 +1,33 @@
+.login-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 20% 10%, #1f3a2e 0%, transparent 45%),
+    radial-gradient(ellipse at 80% 90%, #1a2838 0%, transparent 40%),
+    var(--bg);
+}
+
+.login-card {
+  width: 720px;
+  padding: 48px 56px;
+  border-radius: 16px;
+  background: rgba(20, 27, 36, 0.92);
+  border: 1px solid var(--border);
+}
+
+.login-card h1 {
+  font-size: 48px;
+  margin-bottom: 8px;
+}
+
+.login-card .subtitle {
+  color: var(--text-muted);
+  margin-bottom: 36px;
+  font-size: 24px;
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: 8px;
+}

@@ -1,0 +1,46 @@
+.exit-overlay {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 600;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.exit-card {
+  width: 720px;
+  padding: 48px 56px;
+  border-radius: 18px;
+  background: var(--bg-elevated);
+  border: 2px solid var(--border);
+  text-align: center;
+}
+
+.exit-card h2 {
+  font-size: 42px;
+  margin-bottom: 16px;
+}
+
+.exit-card p {
+  font-size: 26px;
+  color: var(--text-muted);
+  margin-bottom: 36px;
+}
+
+.exit-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.exit-actions .btn {
+  min-width: 200px;
+  margin-right: 24px;
+}
+
+.exit-actions .btn:last-child {
+  margin-right: 0;
+}
