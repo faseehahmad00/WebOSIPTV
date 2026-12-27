@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { createPlayerController } from '../player/html5';
+import { sanitizeText } from '../player/diagnostics';
 import { bindRemoteKeys, KEY, focusSelector } from '../navigation/focus';
 import { saveCheckpoint, removeCheckpoint, isNearlyFinished, registerWatching } from '../storage/checkpoints';
 import { toast } from './Toast';
@@ -493,7 +494,7 @@ export default function Player({
       } catch (_) {
         /* ignore */
       }
-      toast(lastError || 'Playback failed after 3 retries', 'error');
+      toast(sanitizeText(lastError) || 'Playback failed after 3 retries', 'error');
     }
 
     (async () => {

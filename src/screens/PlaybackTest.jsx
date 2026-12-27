@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import ScreenHeader from '../components/ScreenHeader';
 import { createPlayerController } from '../player/html5';
 import { focusFirst } from '../navigation/focus';
-import { detectUrlKind } from '../player/diagnostics';
+import { detectUrlKind, sanitizeText } from '../player/diagnostics';
 import { toast } from '../components/Toast';
 import './PlaybackTest.css';
 
@@ -14,7 +14,7 @@ const SAMPLE_HLS =
 
 function buildErrorText(error) {
   if (!error) return 'Unknown playback error';
-  return error.message || String(error);
+  return sanitizeText(error);
 }
 
 export default function PlaybackTest({ client, onBack }) {
@@ -33,7 +33,7 @@ export default function PlaybackTest({ client, onBack }) {
     controllerRef.current = createPlayerController({
       onBuffering: () => {},
       onDiagnostics: (next) => setDiagnostics(next),
-      onError: (message) => toast(String(message || 'Playback error'), 'error'),
+      onError: (message) => toast(sanitizeText(message || 'Playback error'), 'error'),
     });
 
     return () => {

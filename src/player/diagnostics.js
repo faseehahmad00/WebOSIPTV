@@ -37,26 +37,48 @@ function readError(video) {
   }
 }
 
+/** Public sample hosts used by Playback Test, and the TV itself: shown in full */
+const READABLE_HOSTS = ['media.w3.org', 'test-streams.mux.dev', '127.0.0.1', 'localhost'];
+
+/**
+ * Hide the provider's address, login and query string: this text is shown on
+ * screen and ends up in photos. The kind of path and the extension stay visible.
+ */
 export function sanitizePlaybackUrl(url) {
-  const raw = String(url || '');
+  const raw = String(url || '').trim();
   if (!raw) return '';
-  return raw.replace(
-    /(\/(?:movie|series|live)\/)([^/]+)\/([^/]+)\//i,
-    '$1***/***/'
-  );
+  const parts = raw.match(/^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)([^?#]*)(.*)$/i);
+  if (!parts) return '***';
+  const [, scheme, host, path, rest] = parts;
+  const query = rest ? '?***' : '';
+  if (READABLE_HOSTS.indexOf(host.toLowerCase().replace(/:\d+$/, '')) >= 0) {
+    return `${scheme}${host}${path}${query}`;
+  }
+  const xtream = path.match(/\/(movie|series|live)\/[^/]+\/[^/]+\/([^/]+)$/i);
+  if (xtream) return `${scheme}***/${xtream[1]}/***/***/${xtream[2]}${query}`;
+  const ext = path.match(/\.(m3u8|mp4|m4v|ts|mkv|avi|php)$/i);
+  return `${scheme}***/***${ext ? ext[0] : ''}${query}`;
+}
+
+/** Error text can quote the stream address or its parameters. */
+export function sanitizeText(value) {
+  const text = value && value.message ? value.message : value;
+  return String(text == null ? '' : text)
+    .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)\]]+/gi, (url) => sanitizePlaybackUrl(url))
+    .replace(/\b(username|password)=[^&\s"'<>)\]]*/gi, '$1=***');
 }
 
 export function detectUrlKind(url) {
-  const clean = sanitizePlaybackUrl(url).toLowerCase();
-  if (!clean) return 'unknown';
-  if (clean.indexOf('127.0.0.1') >= 0 && clean.indexOf('/vod/') >= 0) return 'loopback-remux';
-  if (clean.indexOf('127.0.0.1') >= 0) return 'loopback-proxy';
-  if (/\.m3u8(\?|#|$)/i.test(clean)) return 'hls';
-  if (/\.mp4(\?|#|$)/i.test(clean) || /\.m4v(\?|#|$)/i.test(clean)) return 'mp4';
-  if (/\.ts(\?|#|$)/i.test(clean)) return 'ts';
-  if (/\.mkv(\?|#|$)/i.test(clean)) return 'mkv';
-  if (/\.avi(\?|#|$)/i.test(clean)) return 'avi';
-  return 'unknown';
+  const raw = String(url || '').toLowerCase();
+  if (!raw) return 'unknown';
+  const path = raw.split(/[?#]/)[0];
+  if (/^[a-z]+:\/\/127\.0\.0\.1(:|\/|$)/.test(path)) {
+    return path.indexOf('/vod/') >= 0 ? 'loopback-remux' : 'loopback-proxy';
+  }
+  const ext = path.match(/\.(m3u8|mp4|m4v|ts|mkv|avi)$/);
+  if (!ext) return 'unknown';
+  if (ext[1] === 'm3u8') return 'hls';
+  return ext[1] === 'm4v' ? 'mp4' : ext[1];
 }
 
 function buildEntry(video, startedAt, eventName, extra = {}) {
@@ -69,8 +91,9 @@ function buildEntry(video, startedAt, eventName, extra = {}) {
     readyState: video ? Number(video.readyState) || 0 : 0,
     networkState: video ? Number(video.networkState) || 0 : 0,
     errorCode: err.code,
-    errorMessage: err.message || '',
+    errorMessage: sanitizeText(err.message),
     ...extra,
+    detail: sanitizeText(extra.detail),
   };
 }
 
