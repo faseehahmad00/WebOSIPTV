@@ -23,6 +23,13 @@ import { bindRemoteKeys, focusSelector, rememberFocus, returnFocus, KEY } from '
 import { CatalogProvider, useCatalog } from './catalog/CatalogContext';
 import { registerWatching } from './storage/checkpoints';
 
+const COLOR_KEY_SCREENS = {
+  [KEY.RED]: 'live',
+  [KEY.GREEN]: 'movies',
+  [KEY.YELLOW]: 'series',
+  [KEY.BLUE]: 'search',
+};
+
 function snapshotNav(screen, movieItem, seriesItem, detailReturn, views) {
   return {
     screen,
@@ -98,6 +105,8 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
       if (current.screen !== nextScreen || opts.forcePush) {
         historyRef.current.push(current);
       }
+      // The first entry is always Home, so Back from here goes straight there
+      if (opts.fromHome) historyRef.current.length = 1;
 
       if (opts.detailReturn != null) setDetailReturn(opts.detailReturn);
       if (opts.movieItem !== undefined) setMovieItem(opts.movieItem);
@@ -146,10 +155,8 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
     return bindRemoteKeys({
       onBack: () => goBack(),
       onMedia: (code) => {
-        if (code === KEY.RED) navigateTo('live');
-        else if (code === KEY.GREEN) navigateTo('movies');
-        else if (code === KEY.YELLOW) navigateTo('series');
-        else if (code === KEY.BLUE) navigateTo('search');
+        const target = COLOR_KEY_SCREENS[code];
+        if (target && screenRef.current !== target) navigateTo(target, { fromHome: true });
       },
     });
   }, [playerItem, exitConfirm, goBack, navigateTo]);
