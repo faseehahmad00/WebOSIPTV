@@ -185,7 +185,26 @@ async function requestViaLuna(server, username, password, params = {}) {
   }
 }
 
-async function request(server, username, password, params = {}) {
+/** Error text can quote the request URL. These messages are shown on screen, so hide the login. */
+function redactLogin(err, username, password) {
+  let message = String((err && err.message) || err || 'Request failed');
+  [password, encodeURIComponent(password || ''), username, encodeURIComponent(username || '')].forEach(
+    (secret) => {
+      if (secret && secret.length > 2) message = message.split(secret).join('***');
+    }
+  );
+  return new Error(message);
+}
+
+async function request(server, username, password, params) {
+  try {
+    return await sendRequest(server, username, password, params);
+  } catch (err) {
+    throw redactLogin(err, username, password);
+  }
+}
+
+async function sendRequest(server, username, password, params = {}) {
   const base = normalizeServerUrl(server);
   const query = new URLSearchParams({
     username,
@@ -213,17 +232,26 @@ async function request(server, username, password, params = {}) {
   return res.json();
 }
 
+/** The provider answered and refused this login. Any other failure may be temporary. */
+export const AUTH_REJECTED = 'AUTH_REJECTED';
+
+function rejectedError(message) {
+  const err = new Error(message);
+  err.code = AUTH_REJECTED;
+  return err;
+}
+
 export async function authenticate(server, username, password) {
   const data = await request(server, username, password);
   if (!data || !data.user_info) {
     throw new Error('Invalid response from server');
   }
-  const status = (data.user_info.auth || data.user_info.status || '').toString();
-  if (status === '0' || status.toLowerCase() === 'disabled') {
-    throw new Error('Account disabled or invalid credentials');
+  const { auth, status } = data.user_info;
+  if (auth === false || String(auth) === '0') {
+    throw rejectedError('Invalid username or password');
   }
-  if (data.user_info.auth === 0) {
-    throw new Error('Invalid username or password');
+  if (String(status || '').toLowerCase() === 'disabled') {
+    throw rejectedError('This account is disabled');
   }
   return data;
 }

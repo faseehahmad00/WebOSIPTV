@@ -2,8 +2,8 @@
   display: flex;
   flex-direction: column;
   background:
-    radial-gradient(ellipse at 10% 0%, rgba(32, 120, 160, 0.35) 0%, transparent 45%),
-    radial-gradient(ellipse at 90% 100%, rgba(120, 60, 160, 0.28) 0%, transparent 40%),
+    radial-gradient(ellipse at 10% 0%, var(--home-glow-a) 0%, transparent 45%),
+    radial-gradient(ellipse at 90% 100%, var(--home-glow-b) 0%, transparent 40%),
     var(--bg);
 }
 
@@ -73,11 +73,11 @@
 
 .home-hero {
   flex: 1;
-  border: 3px solid transparent;
+  border: 3px solid var(--hero-border);
   border-radius: 22px;
   text-align: left;
   padding: 32px 40px;
-  color: #fff;
+  color: var(--on-hero);
   transition: transform 0.12s, border-color 0.12s;
   position: relative;
   overflow: hidden;
@@ -96,7 +96,7 @@
   right: 0;
   bottom: 0;
   left: 0;
-  background: linear-gradient(120deg, rgba(255, 255, 255, 0.12), transparent 45%);
+  background: linear-gradient(120deg, var(--hero-sheen), transparent 45%);
   pointer-events: none;
 }
 
@@ -110,23 +110,23 @@
 }
 
 .home-hero.live {
-  background: linear-gradient(135deg, #0d7377 0%, #14919b 40%, #0a4d68 100%);
-  box-shadow: 0 16px 40px rgba(13, 115, 119, 0.35);
+  background: var(--hero-live);
+  box-shadow: 0 16px 40px var(--hero-live-shadow);
 }
 
 .home-hero.movies {
-  background: linear-gradient(145deg, #c2410c 0%, #ea580c 45%, #9a3412 100%);
-  box-shadow: 0 16px 40px rgba(194, 65, 12, 0.35);
+  background: var(--hero-movies);
+  box-shadow: 0 16px 40px var(--hero-movies-shadow);
 }
 
 .home-hero.series {
-  background: linear-gradient(145deg, #6d28d9 0%, #7c3aed 45%, #4c1d95 100%);
-  box-shadow: 0 16px 40px rgba(109, 40, 217, 0.35);
+  background: var(--hero-series);
+  box-shadow: 0 16px 40px var(--hero-series-shadow);
 }
 
 .home-hero.continue {
-  background: linear-gradient(145deg, #0f766e 0%, #14b8a6 45%, #115e59 100%);
-  box-shadow: 0 16px 40px rgba(15, 118, 110, 0.35);
+  background: var(--hero-continue);
+  box-shadow: 0 16px 40px var(--hero-continue-shadow);
 }
 
 .home-hero-kicker {

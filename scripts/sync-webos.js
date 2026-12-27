@@ -42,6 +42,13 @@ const html = `<!DOCTYPE html>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="description" content="HomeTV - Xtream Codes player for webOS" />
     <title>HomeTV</title>
+    <script>
+      // Show the saved theme before the first paint; src/theme.js validates it
+      try {
+        var t = localStorage.getItem('hometv_theme');
+        if (t) document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    </script>
     <link rel="stylesheet" href="css/style.css" />
   </head>
   <body>
@@ -53,7 +60,7 @@ const html = `<!DOCTYPE html>
         var major = m ? parseInt(m[1], 10) : 0;
         if (major > 0 && major < 53) {
           document.getElementById('root').innerHTML =
-            '<div style="padding:48px;font-size:32px;color:#fff;background:#0b0f14;width:1920px;height:1080px;box-sizing:border-box">' +
+            '<div class="too-old">' +
             'This TV is too old for HomeTV (needs webOS 4 / Chrome 53+).' +
             '</div>';
           window.__HOMETV_TOO_OLD__ = true;

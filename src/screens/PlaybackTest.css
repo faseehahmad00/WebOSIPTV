@@ -1,0 +1,48 @@
+.test-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 8px 48px 40px;
+}
+
+.test-controls {
+  width: 520px;
+  flex-shrink: 0;
+  margin-right: 32px;
+  overflow: auto;
+}
+
+.test-controls .list-row {
+  min-height: 74px;
+}
+
+.test-status {
+  margin-top: 22px;
+  font-size: 22px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.test-error {
+  color: var(--danger-text);
+}
+
+.test-log {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+.test-url {
+  margin-bottom: 18px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.test-entry {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  font-family: Menlo, Monaco, Consolas, monospace;
+  font-size: 18px;
+  line-height: 1.45;
+}

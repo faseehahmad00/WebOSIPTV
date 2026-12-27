@@ -6,6 +6,7 @@ import { getCheckpoint } from '../storage/checkpoints';
 import ScreenHeader from '../components/ScreenHeader';
 
 import { storageKey, removeStorageKey } from '../storage/keys';
+import './Search.css';
 
 const RECENT_KEY = storageKey('search_recent');
 /** Only commit a recent entry after typing has fully stopped */
@@ -132,11 +133,10 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
   return (
     <div className="screen">
       <ScreenHeader title="Search" onBack={onBack} />
-      <div style={{ padding: '0 48px 16px' }}>
+      <div className="search-box">
         <input
           className="input focusable"
           data-focusable="true"
-          style={{ maxWidth: 800 }}
           placeholder="Search live, movies, series…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -148,19 +148,13 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
         />
       </div>
 
+      <div className="search-results">
       {loading && !loaded ? <div className="loading">Building search index…</div> : null}
 
       {!query.trim() && recent.length ? (
-        <section style={{ padding: '0 48px' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 12,
-            }}
-          >
-            <h2 style={{ fontSize: 28, margin: 0 }}>Recent searches</h2>
+        <section className="search-section">
+          <div className="section-head">
+            <h2 className="section-title">Recent searches</h2>
             <button
               type="button"
               className="btn danger focusable"
@@ -182,7 +176,6 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
                 type="button"
                 className="btn focusable"
                 data-focusable="true"
-                style={{ marginRight: 12 }}
                 onClick={() => setQuery(r)}
               >
                 {r}
@@ -197,9 +190,9 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
       ) : null}
 
       {results.live.length ? (
-        <section style={{ padding: '16px 48px' }}>
-          <h2 style={{ fontSize: 28, marginBottom: 12 }}>Live</h2>
-          <div className="grid grid-fixed grid-channels" style={{ maxHeight: 280 }}>
+        <section className="search-section">
+          <h2 className="section-title">Live</h2>
+          <div className="row-scroll">
             {results.live.map((s) => (
               <PosterCard
                 key={`l-${s.stream_id}`}
@@ -227,9 +220,9 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
       ) : null}
 
       {results.movies.length ? (
-        <section style={{ padding: '16px 48px' }}>
-          <h2 style={{ fontSize: 28, marginBottom: 12 }}>Movies</h2>
-          <div className="grid grid-fixed" style={{ maxHeight: 360 }}>
+        <section className="search-section">
+          <h2 className="section-title">Movies</h2>
+          <div className="row-scroll">
             {results.movies.map((s) => (
               <PosterCard
                 key={`m-${s.stream_id}`}
@@ -260,9 +253,9 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
       ) : null}
 
       {results.series.length ? (
-        <section style={{ padding: '16px 48px' }}>
-          <h2 style={{ fontSize: 28, marginBottom: 12 }}>Series</h2>
-          <div className="grid grid-fixed" style={{ maxHeight: 360 }}>
+        <section className="search-section">
+          <h2 className="section-title">Series</h2>
+          <div className="row-scroll">
             {results.series.map((s) => (
               <PosterCard
                 key={`s-${s.series_id}`}
@@ -277,6 +270,7 @@ export default function Search({ client, onBack, onPlay, onOpenSeries }) {
           </div>
         </section>
       ) : null}
+      </div>
     </div>
   );
 }

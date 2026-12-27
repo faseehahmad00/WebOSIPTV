@@ -132,7 +132,7 @@ export default function SeriesDetail({ client, series, onBack, onPlay, resumeTic
   const canContinue = !!continueCp;
 
   return (
-    <div className="screen detail-screen">
+    <div className="screen">
       <ScreenHeader
         title={series.name}
         subtitle={
@@ -172,71 +172,54 @@ export default function SeriesDetail({ client, series, onBack, onPlay, resumeTic
               src={series.cover || ''}
               alt=""
               onError={(e) => {
-                e.currentTarget.style.opacity = '0.3';
+                e.currentTarget.classList.add('image-missing');
               }}
             />
-            {info?.info?.plot ? (
-              <p className="detail-plot" style={{ marginTop: 20, fontSize: 22 }}>
-                {info.info.plot}
-              </p>
-            ) : null}
             {canContinue ? (
               <button
                 type="button"
-                className="btn primary focusable"
+                className="btn primary focusable detail-continue"
                 data-focusable="true"
                 data-detail-play="true"
-                style={{ marginTop: 16, width: '100%' }}
                 onClick={continuePlaying}
               >
-                Continue playing
-                <span style={{ display: 'block', fontSize: 18, opacity: 0.9, marginTop: 4 }}>
+                <span>Continue playing</span>
+                <span className="detail-continue-sub">
                   S{continueCp.season}E{continueCp.episodeNum || ''} ·{' '}
                   {formatResumeLabel(continueCp.position, continueCp.duration)}
                 </span>
               </button>
             ) : null}
+            {info?.info?.plot ? <p className="detail-plot">{info.info.plot}</p> : null}
           </div>
-          <div className="detail-info">
-            <div className="layout-split" style={{ height: '100%', padding: 0 }}>
-              <div className="sidebar">
-                {seasonKeys.map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    className={`sidebar-item focusable ${String(seasonKey) === String(k) ? 'active' : ''}`}
-                    data-focusable="true"
-                    onClick={() => setSeasonKey(k)}
-                  >
-                    Season {k}
-                  </button>
-                ))}
-              </div>
-              <div className="content-area" style={{ position: 'relative' }}>
-                <div style={{ padding: '8px 12px 32px', overflow: 'auto', height: '100%' }}>
-                  {episodes.map((ep, index) => (
-                    <button
-                      key={ep.id}
-                      type="button"
-                      className="btn focusable"
-                      data-focusable="true"
-                      data-detail-play={!canContinue && index === 0 ? 'true' : undefined}
-                      style={{
-                        display: 'block',
-                        width: '100%',
-                        textAlign: 'left',
-                        marginBottom: 12,
-                      }}
-                      onClick={() => playEpisode(index, 0)}
-                    >
-                      E{ep.episode_num || index + 1}
-                      {ep.title || ep.name ? ` · ${ep.title || ep.name}` : ''}
-                    </button>
-                  ))}
-                  {!episodes.length ? <div className="empty">No episodes</div> : null}
-                </div>
-              </div>
-            </div>
+          <div className="sidebar">
+            {seasonKeys.map((k) => (
+              <button
+                key={k}
+                type="button"
+                className={`sidebar-item focusable ${String(seasonKey) === String(k) ? 'active' : ''}`}
+                data-focusable="true"
+                onClick={() => setSeasonKey(k)}
+              >
+                Season {k}
+              </button>
+            ))}
+          </div>
+          <div className="episode-list">
+            {episodes.map((ep, index) => (
+              <button
+                key={ep.id}
+                type="button"
+                className="list-row focusable"
+                data-focusable="true"
+                data-detail-play={!canContinue && index === 0 ? 'true' : undefined}
+                onClick={() => playEpisode(index, 0)}
+              >
+                E{ep.episode_num || index + 1}
+                {ep.title || ep.name ? ` · ${ep.title || ep.name}` : ''}
+              </button>
+            ))}
+            {!episodes.length ? <div className="empty">No episodes</div> : null}
           </div>
         </div>
       ) : null}

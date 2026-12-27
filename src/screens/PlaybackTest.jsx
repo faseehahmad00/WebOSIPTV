@@ -4,6 +4,7 @@ import { createPlayerController } from '../player/html5';
 import { focusFirst } from '../navigation/focus';
 import { detectUrlKind } from '../player/diagnostics';
 import { toast } from '../components/Toast';
+import './PlaybackTest.css';
 
 const SAMPLE_MP4 = 'https://media.w3.org/2010/05/sintel/trailer.mp4';
 const SAMPLE_TS =
@@ -125,101 +126,68 @@ export default function PlaybackTest({ client, onBack }) {
   const context = diagnostics.context || {};
 
   return (
-    <div className="screen detail-screen">
+    <div className="screen">
       <ScreenHeader
         title="Playback Test"
         subtitle="Direct HTML5 controller opens for public samples and one Xtream VOD candidate"
         onBack={onBack}
       />
 
-      <div style={{ padding: '8px 48px 40px', display: 'flex', gap: 32, height: 'calc(100% - 110px)' }}>
-        <div
-          style={{
-            width: 520,
-            flexShrink: 0,
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border)',
-            borderRadius: 16,
-            padding: 28,
-          }}
-        >
-          <div style={{ fontSize: 24, color: 'var(--text-muted)', marginBottom: 18 }}>
+      <div className="test-body">
+        <div className="panel test-controls">
+          <p className="hint">
             Run one sample at a time. This bypasses catalog playback logic, retries, and remux UI.
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {tests.map((test) => (
-              <button
-                key={test.id}
-                type="button"
-                className="btn focusable"
-                data-focusable="true"
-                onClick={() => runTest(test.label, test.url, { hls: test.hls })}
-                style={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 74 }}
-              >
-                {test.label}
-              </button>
-            ))}
+          </p>
+          {tests.map((test) => (
             <button
+              key={test.id}
               type="button"
-              className="btn focusable"
+              className="list-row focusable"
               data-focusable="true"
-              onClick={() => {
-                try {
-                  controllerRef.current?.close();
-                  setActiveLabel('');
-                } catch (_) {
-                  /* ignore */
-                }
-              }}
+              onClick={() => runTest(test.label, test.url, { hls: test.hls })}
             >
-              Stop playback
+              {test.label}
             </button>
-          </div>
+          ))}
+          <button
+            type="button"
+            className="list-row focusable"
+            data-focusable="true"
+            onClick={() => {
+              try {
+                controllerRef.current?.close();
+                setActiveLabel('');
+              } catch (_) {
+                /* ignore */
+              }
+            }}
+          >
+            Stop playback
+          </button>
 
-          <div style={{ marginTop: 22, fontSize: 22, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+          <div className="test-status">
             <div>{`Current: ${activeLabel || 'none'}`}</div>
             <div>{`Player: ${context.playerType || 'unknown'}`}</div>
             <div>{`URL kind: ${context.urlKind || 'unknown'}`}</div>
             {loadingVod ? <div>Loading Xtream sample…</div> : null}
-            {xtreamError ? <div style={{ color: '#ffb4ac' }}>{`Xtream sample error: ${xtreamError}`}</div> : null}
+            {xtreamError ? (
+              <div className="test-error">{`Xtream sample error: ${xtreamError}`}</div>
+            ) : null}
           </div>
         </div>
 
-        <div
-          style={{
-            flex: 1,
-            minWidth: 0,
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border)',
-            borderRadius: 16,
-            padding: 28,
-            overflow: 'auto',
-          }}
-        >
-          <div style={{ fontSize: 30, fontWeight: 700, marginBottom: 12 }}>Diagnostics Log</div>
-          <div style={{ color: 'var(--text-muted)', marginBottom: 18, overflowWrap: 'anywhere' }}>
-            {context.url || 'No URL opened yet'}
-          </div>
-          <div style={{ display: 'grid', gap: 10 }}>
-            {latest.length ? (
-              latest.map((entry, idx) => (
-                <div
-                  key={`${entry.t}-${entry.event}-${idx}`}
-                  style={{
-                    borderTop: '1px solid rgba(255,255,255,0.08)',
-                    paddingTop: 10,
-                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                    fontSize: 18,
-                    lineHeight: 1.45,
-                  }}
-                >
-                  {`${(entry.t / 1000).toFixed(1)}s ${entry.event} ct=${entry.currentTime ?? 'n/a'} dur=${entry.duration ?? 'n/a'} rs=${entry.readyState} ns=${entry.networkState} err=${entry.errorCode || 0}${entry.errorMessage ? ` ${entry.errorMessage}` : ''}${entry.detail ? ` ${entry.detail}` : ''}`}
-                </div>
-              ))
-            ) : (
-              <div style={{ color: 'var(--text-muted)' }}>No playback events yet.</div>
-            )}
-          </div>
+        <div className="panel test-log">
+          <h2 className="section-title">Diagnostics Log</h2>
+          <div className="test-url">{context.url || 'No URL opened yet'}</div>
+          {latest.length ? (
+            latest.map((entry, idx) => (
+              <div key={`${entry.t}-${entry.event}-${idx}`} className="test-entry">
+                {`${(entry.t / 1000).toFixed(1)}s ${entry.event} ct=${entry.currentTime ?? 'n/a'} dur=${entry.duration ?? 'n/a'} rs=${entry.readyState} ns=${entry.networkState} err=${entry.errorCode || 0}${entry.errorMessage ? ` ${entry.errorMessage}` : ''}${entry.detail ? ` ${entry.detail}` : ''}`}
+              </div>
+            ))
+          ) : (
+            <div className="hint">No playback events yet.</div>
+          )}
         </div>
       </div>
     </div>

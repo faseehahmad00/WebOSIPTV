@@ -9,7 +9,6 @@ import {
   clearAllCheckpoints,
   formatResumeLabel,
 } from '../storage/checkpoints';
-import './ContinueWatching.css';
 
 export default function ContinueWatching({ onBack, onOpenItem, active = true, resumeTick = 0 }) {
   const [items, setItems] = useState(() => getContinueWatching());
@@ -26,7 +25,7 @@ export default function ContinueWatching({ onBack, onOpenItem, active = true, re
   }, [active, resumeTick]);
 
   return (
-    <div className="screen continue-screen">
+    <div className="screen">
       <ScreenHeader
         title="Continue Watching"
         subtitle={`${items.length} in progress`}
@@ -52,9 +51,9 @@ export default function ContinueWatching({ onBack, onOpenItem, active = true, re
       {!items.length ? (
         <div className="empty">Nothing to continue — start a movie or episode</div>
       ) : (
-        <div className="continue-list">
+        <div className="card-list">
           {items.map((c) => (
-            <div key={`${c.type}-${c.id}-${c.extra || ''}`} className="continue-item">
+            <div key={`${c.type}-${c.id}-${c.extra || ''}`} className="card-item">
               <PosterCard
                 title={c.type === 'episode' && c.seriesTitle ? c.seriesTitle : c.title}
                 subtitle={
@@ -67,7 +66,7 @@ export default function ContinueWatching({ onBack, onOpenItem, active = true, re
               />
               <button
                 type="button"
-                className="btn focusable continue-remove"
+                className="btn focusable card-remove"
                 data-focusable="true"
                 onClick={() => {
                   removeCheckpoint(c.type, c.id, c.extra || '');

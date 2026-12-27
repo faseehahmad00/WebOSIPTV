@@ -3,8 +3,8 @@ import { PosterCard } from './PosterCard';
 export function ContinueRow({ items, onSelect }) {
   if (!items || !items.length) return null;
   return (
-    <section style={{ padding: '8px 48px 24px' }}>
-      <h2 style={{ marginBottom: 12, fontSize: 30 }}>Continue watching</h2>
+    <section className="continue-row">
+      <h2 className="section-title">Continue watching</h2>
       <div className="row-scroll">
         {items.map((item) => {
           const pct =
@@ -12,7 +12,7 @@ export function ContinueRow({ items, onSelect }) {
               ? Math.min(100, Math.round((item.position / item.duration) * 100))
               : 0;
           return (
-            <div key={`${item.type}-${item.id}-${item.extra || ''}`} style={{ width: 200, flexShrink: 0 }}>
+            <div key={`${item.type}-${item.id}-${item.extra || ''}`}>
               <PosterCard
                 title={item.title}
                 subtitle={pct ? `${pct}%` : item.type}

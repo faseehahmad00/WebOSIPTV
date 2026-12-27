@@ -1,50 +1,45 @@
-.detail-screen {
-  overflow: hidden;
-}
-
 .detail-body {
   display: flex;
+  flex: 1;
+  min-height: 0;
   padding: 8px 48px 40px;
-  height: calc(100% - 110px);
-  box-sizing: border-box;
 }
 
 .detail-poster-wrap {
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
   width: 380px;
-  margin-right: 56px;
-}
-
-.series-detail-body .detail-poster {
-  height: 540px;
-}
-
-.series-detail-body .sidebar {
-  width: 220px;
+  margin-right: 48px;
 }
 
 .detail-poster {
   width: 100%;
   height: 630px;
+  flex-shrink: 0;
   object-fit: cover;
   border-radius: 16px;
-  background: #1a2330;
+  background: var(--bg-panel);
   border: 1px solid var(--border);
 }
 
 .detail-info {
   flex: 1;
-  overflow: auto;
-  padding-right: 12px;
   min-width: 0;
+  overflow: auto;
+  padding: 0 12px;
 }
 
 .detail-plot {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+  overflow: hidden;
+  max-width: 1100px;
+  margin-bottom: 28px;
   font-size: 26px;
   line-height: 1.45;
   color: var(--text-muted);
-  margin-bottom: 28px;
-  max-width: 1100px;
 }
 
 .detail-actions {
@@ -53,6 +48,42 @@
 }
 
 .detail-actions .btn {
-  margin-right: 14px;
-  margin-bottom: 14px;
+  margin: 0 14px 14px 0;
+}
+
+/* Series: poster, Continue playing and description share one fixed column */
+.series-detail-body .detail-poster {
+  height: 520px;
+}
+
+.series-detail-body .detail-plot {
+  -webkit-line-clamp: 6;
+  flex-shrink: 0;
+  margin: 20px 0 0;
+  font-size: 22px;
+}
+
+.series-detail-body .sidebar {
+  width: 240px;
+  margin-right: 24px;
+}
+
+.detail-continue {
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+  margin-top: 20px;
+}
+
+.detail-continue-sub {
+  margin-top: 4px;
+  font-size: 18px;
+}
+
+.episode-list {
+  flex: 1;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 8px 20px 0;
 }

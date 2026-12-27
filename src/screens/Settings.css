@@ -1,0 +1,19 @@
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 48px;
+}
+
+.settings-panel {
+  max-width: 900px;
+  margin-bottom: 28px;
+  font-size: 24px;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.settings-body .button-row .btn {
+  min-width: 280px;
+}

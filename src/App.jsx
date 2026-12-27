@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { ToastHost, toast } from './components/Toast';
+import { ToastHost } from './components/Toast';
 import Loader from './components/Loader';
 import Player from './components/Player';
 import ExitConfirm from './components/ExitConfirm';
@@ -15,9 +15,11 @@ import Favorites from './screens/Favorites';
 import Settings from './screens/Settings';
 import PlaybackTest from './screens/PlaybackTest';
 import ContinueWatching from './screens/ContinueWatching';
-import { authenticate, createXtreamClient, ensureWebOSProxy } from './api/xtream';
-import { getSession, clearSession } from './storage/session';
-import { bindRemoteKeys, focusFirst, KEY } from './navigation/focus';
+import ConnectionError from './screens/ConnectionError';
+import Themes from './screens/Themes';
+import { AUTH_REJECTED, authenticate, createXtreamClient, ensureWebOSProxy } from './api/xtream';
+import { getSession } from './storage/session';
+import { bindRemoteKeys, focusFirst, restoreFocus, KEY } from './navigation/focus';
 import { CatalogProvider, useCatalog } from './catalog/CatalogContext';
 import { registerWatching } from './storage/checkpoints';
 
@@ -38,7 +40,7 @@ function exitApp() {
   }
 }
 
-function AuthedApp({ session, client, onLogout }) {
+function AuthedApp({ session, client, onLogout, onSessionChange }) {
   const catalog = useCatalog();
   const [screen, setScreen] = useState('home');
   const [seriesItem, setSeriesItem] = useState(null);
@@ -58,6 +60,10 @@ function AuthedApp({ session, client, onLogout }) {
   movieItemRef.current = movieItem;
   const seriesItemRef = useRef(seriesItem);
   seriesItemRef.current = seriesItem;
+  const playerItemRef = useRef(playerItem);
+  playerItemRef.current = playerItem;
+  /** Element that started playback, focused again when the player closes */
+  const playbackFocusRef = useRef(null);
   const exitConfirmRef = useRef(exitConfirm);
   exitConfirmRef.current = exitConfirm;
 
@@ -132,6 +138,7 @@ function AuthedApp({ session, client, onLogout }) {
   }, [playerItem, exitConfirm, goBack, navigateTo]);
 
   const startPlayback = useCallback((item) => {
+    if (!playerItemRef.current) playbackFocusRef.current = document.activeElement;
     try {
       if (item && !item.live && item.type !== 'live' && item.type && item.id != null) {
         registerWatching({
@@ -198,17 +205,7 @@ function AuthedApp({ session, client, onLogout }) {
           }
         />
         {catalog.prefetchError ? (
-          <div
-            style={{
-              position: 'fixed',
-              bottom: 80,
-              left: 0,
-              right: 0,
-              zIndex: 510,
-              display: 'flex',
-              justifyContent: 'center',
-            }}
-          >
+          <div className="loader-action">
             <button
               type="button"
               className="btn primary focusable"
@@ -362,7 +359,15 @@ function AuthedApp({ session, client, onLogout }) {
           onBack={goBack}
           onLogout={onLogout}
           onPlaybackTest={() => navigateTo('playbackTest')}
+          onEditLogin={() => navigateTo('editLogin')}
+          onThemes={() => navigateTo('themes')}
         />
+      ) : null}
+
+      {screen === 'themes' ? <Themes onBack={goBack} /> : null}
+
+      {screen === 'editLogin' ? (
+        <Login mode="edit" initial={session} onSuccess={onSessionChange} onCancel={goBack} />
       ) : null}
 
       {screen === 'playbackTest' ? (
@@ -376,6 +381,7 @@ function AuthedApp({ session, client, onLogout }) {
           onClose={() => {
             setPlayerItem(null);
             setResumeTick((t) => t + 1);
+            setTimeout(() => restoreFocus(playbackFocusRef.current), 60);
           }}
           onSwitchEpisode={handleSwitchEpisode}
           onSwitchChannel={handleSwitchChannel}
@@ -395,78 +401,159 @@ function AuthedApp({ session, client, onLogout }) {
   );
 }
 
+/** Waits between startup login checks: the network is often not up right after power-on. */
+const STARTUP_RETRY_DELAYS_MS = [1500, 3000, 6000];
+/** Move on to the next check after this long; a late answer still counts. */
+const STARTUP_ATTEMPT_MS = 20000;
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export default function App() {
-  const [booting, setBooting] = useState(true);
+  /** 'starting' | 'unreachable' | 'login' | 'rejected' | 'editLogin' | 'ready' */
+  const [phase, setPhase] = useState('starting');
+  const [startupMessage, setStartupMessage] = useState('Starting HomeTV…');
+  const [loginNotice, setLoginNotice] = useState('');
   const [session, setSession] = useState(null);
-  const [loginExitConfirm, setLoginExitConfirm] = useState(false);
+  const [exitConfirm, setExitConfirm] = useState(false);
+  /** Changes whenever a startup check is replaced, so its late results are ignored */
+  const checkRef = useRef(0);
 
   const client = useMemo(() => (session ? createXtreamClient(session) : null), [session]);
 
+  const checkSavedLogin = useCallback(async () => {
+    const check = ++checkRef.current;
+    const isCurrent = () => checkRef.current === check;
+
+    const saved = getSession();
+    if (!saved) {
+      setPhase('login');
+      return;
+    }
+    setStartupMessage('Starting HomeTV…');
+    setPhase('starting');
+
+    const attempt = () =>
+      authenticate(saved.server, saved.username, saved.password).then(
+        (data) => {
+          if (!isCurrent()) return;
+          checkRef.current++;
+          setSession({
+            ...saved,
+            userInfo: data.user_info || saved.userInfo,
+            serverInfo: data.server_info || saved.serverInfo,
+          });
+          setPhase('ready');
+        },
+        (err) => {
+          // Only the provider saying no is final. The saved login is kept either way.
+          if (!isCurrent() || !err || err.code !== AUTH_REJECTED) return;
+          checkRef.current++;
+          setLoginNotice(`Your provider rejected this login: ${err.message}. Check the details below.`);
+          setPhase('rejected');
+        }
+      );
+
+    for (let i = 0; i <= STARTUP_RETRY_DELAYS_MS.length; i++) {
+      if (i > 0) {
+        setStartupMessage('Waiting for your provider…');
+        await wait(STARTUP_RETRY_DELAYS_MS[i - 1]);
+        if (!isCurrent()) return;
+      }
+      await Promise.race([attempt(), wait(STARTUP_ATTEMPT_MS)]);
+      if (!isCurrent()) return;
+    }
+    setPhase('unreachable');
+  }, []);
+
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const saved = getSession();
-      if (!saved) {
-        if (!cancelled) setBooting(false);
-        return;
-      }
-      try {
-        const data = await authenticate(saved.server, saved.username, saved.password);
-        if (cancelled) return;
-        setSession({
-          ...saved,
-          userInfo: data.user_info || saved.userInfo,
-          serverInfo: data.server_info || saved.serverInfo,
-        });
-      } catch (e) {
-        clearSession();
-        if (!cancelled) toast('Session expired — please login again', 'error');
-      } finally {
-        if (!cancelled) setBooting(false);
-      }
-    })();
+    checkSavedLogin();
     return () => {
-      cancelled = true;
+      checkRef.current++;
     };
+  }, [checkSavedLogin]);
+
+  useEffect(() => {
+    // Requests start the service again when needed, so a failed ping isn't fatal
+    ensureWebOSProxy().catch(() => {});
   }, []);
 
   useEffect(() => {
-    ensureWebOSProxy();
+    if (phase !== 'starting' || exitConfirm) return undefined;
+    return bindRemoteKeys({ onBack: () => setExitConfirm(true) });
+  }, [phase, exitConfirm]);
+
+  const requestExit = useCallback(() => setExitConfirm(true), []);
+  const cancelExit = useCallback(() => {
+    setExitConfirm(false);
+    setTimeout(() => focusFirst(), 40);
   }, []);
 
-  if (booting) {
-    return (
-      <>
-        <Loader fullScreen message="Starting HomeTV…" />
-        <ToastHost />
-      </>
-    );
-  }
+  const startSession = useCallback((next) => {
+    setSession(next);
+    setPhase('ready');
+  }, []);
 
-  if (!session || !client) {
-    return (
-      <>
-        <Login
-          onSuccess={(s) => setSession(s)}
-          onRequestExit={() => setLoginExitConfirm(true)}
+  let content;
+  if (phase === 'ready' && session && client) {
+    content = (
+      // A new login starts over from Home with its own catalog
+      <CatalogProvider key={session.savedAt || 0} client={client} enabled>
+        <AuthedApp
+          session={session}
+          client={client}
+          onSessionChange={startSession}
+          onLogout={() => {
+            setSession(null);
+            setPhase('login');
+          }}
         />
-        <ToastHost />
-        {loginExitConfirm ? (
-          <ExitConfirm
-            onCancel={() => setLoginExitConfirm(false)}
-            onConfirm={exitApp}
-          />
-        ) : null}
-      </>
+      </CatalogProvider>
     );
+  } else if (phase === 'starting') {
+    content = <Loader fullScreen message={startupMessage} />;
+  } else if (phase === 'unreachable') {
+    content = (
+      <ConnectionError
+        onRetry={checkSavedLogin}
+        onEditLogin={() => {
+          checkRef.current++;
+          setPhase('editLogin');
+        }}
+        onRequestExit={requestExit}
+      />
+    );
+  } else if (phase === 'editLogin') {
+    content = (
+      <Login
+        key="edit"
+        mode="edit"
+        initial={getSession()}
+        onSuccess={startSession}
+        onCancel={() => setPhase('unreachable')}
+      />
+    );
+  } else if (phase === 'rejected') {
+    content = (
+      <Login
+        key="rejected"
+        mode="edit"
+        initial={getSession()}
+        notice={loginNotice}
+        onSuccess={startSession}
+        onRequestExit={requestExit}
+      />
+    );
+  } else {
+    content = <Login key="login" onSuccess={startSession} onRequestExit={requestExit} />;
   }
 
   return (
     <>
       <ToastHost />
-      <CatalogProvider client={client} enabled>
-        <AuthedApp session={session} client={client} onLogout={() => setSession(null)} />
-      </CatalogProvider>
+      {content}
+      {exitConfirm ? <ExitConfirm onCancel={cancelExit} onConfirm={exitApp} /> : null}
     </>
   );
 }

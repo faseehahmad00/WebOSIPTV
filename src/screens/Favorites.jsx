@@ -69,9 +69,9 @@ export default function Favorites({ client, onBack, onPlay, onOpenSeries }) {
 
       {!favorites.length ? <div className="empty">No favorites yet</div> : null}
 
-      <div className="grid grid-fixed" style={{ padding: '0 48px 48px', maxHeight: 900 }}>
+      <div className="card-list">
         {favorites.map((f) => (
-          <div key={`${f.type}-${f.id}`} style={{ position: 'relative' }}>
+          <div key={`${f.type}-${f.id}`} className="card-item">
             <PosterCard
               channel={f.type === 'live'}
               title={f.title}
@@ -81,9 +81,8 @@ export default function Favorites({ client, onBack, onPlay, onOpenSeries }) {
             />
             <button
               type="button"
-              className="btn focusable"
+              className="btn focusable card-remove"
               data-focusable="true"
-              style={{ marginTop: 8, width: '100%' }}
               onClick={() => {
                 removeFavorite(f.type, f.id);
                 toast('Removed', 'success');

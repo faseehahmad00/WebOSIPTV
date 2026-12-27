@@ -3,8 +3,8 @@
   align-items: center;
   justify-content: center;
   background:
-    radial-gradient(ellipse at 20% 10%, #1f3a2e 0%, transparent 45%),
-    radial-gradient(ellipse at 80% 90%, #1a2838 0%, transparent 40%),
+    radial-gradient(ellipse at 20% 10%, var(--login-glow) 0%, transparent 45%),
+    radial-gradient(ellipse at 80% 90%, var(--glow) 0%, transparent 40%),
     var(--bg);
 }
 
@@ -12,7 +12,7 @@
   width: 720px;
   padding: 48px 56px;
   border-radius: 16px;
-  background: rgba(20, 27, 36, 0.92);
+  background: var(--card-bg);
   border: 1px solid var(--border);
 }
 
@@ -27,7 +27,26 @@
   font-size: 24px;
 }
 
-.login-submit {
-  width: 100%;
+.login-actions {
+  display: flex;
   margin-top: 8px;
+}
+
+.login-actions .btn {
+  flex: 1;
+  margin-left: 20px;
+}
+
+.login-actions .btn:first-child {
+  margin-left: 0;
+}
+
+.login-message {
+  margin-bottom: 24px;
+  padding: 14px 20px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 22px;
 }

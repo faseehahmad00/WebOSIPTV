@@ -82,7 +82,7 @@ export default function MovieDetail({ client, movie, onBack, onPlay, resumeTick 
   const canContinue = !!checkpoint;
 
   return (
-    <div className="screen detail-screen">
+    <div className="screen">
       <ScreenHeader
         title={movie.name}
         subtitle={[year, rating ? `★ ${rating}` : ''].filter(Boolean).join(' · ') || 'Movie'}
@@ -100,7 +100,7 @@ export default function MovieDetail({ client, movie, onBack, onPlay, resumeTick 
               src={poster}
               alt=""
               onError={(e) => {
-                e.currentTarget.style.opacity = '0.3';
+                e.currentTarget.classList.add('image-missing');
               }}
             />
           </div>

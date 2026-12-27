@@ -3,30 +3,31 @@ import { clearAllUserData } from '../storage/session';
 import { focusFirst } from '../navigation/focus';
 import { toast } from '../components/Toast';
 import ScreenHeader from '../components/ScreenHeader';
+import { THEMES, getTheme } from '../theme';
+import './Settings.css';
 
-export default function Settings({ session, onBack, onLogout, onPlaybackTest }) {
+export default function Settings({
+  session,
+  onBack,
+  onLogout,
+  onPlaybackTest,
+  onEditLogin,
+  onThemes,
+}) {
   useEffect(() => {
     focusFirst();
   }, []);
 
   const info = session?.userInfo || {};
+  const themeName = THEMES.find((t) => t.id === getTheme()).name;
 
   return (
     <div className="screen">
       <ScreenHeader title="Settings" subtitle={session.playlistName} onBack={onBack} />
 
-      <div style={{ padding: '24px 48px', maxWidth: 900 }}>
-        <div
-          style={{
-            background: 'var(--bg-elevated)',
-            borderRadius: 12,
-            border: '1px solid var(--border)',
-            padding: 28,
-            marginBottom: 28,
-            fontSize: 24,
-            lineHeight: 1.6,
-          }}
-        >
+      <div className="settings-body">
+        <h2 className="section-title">Account</h2>
+        <div className="panel settings-panel">
           <div>
             <strong>Server:</strong> {session.server}
           </div>
@@ -46,34 +47,46 @@ export default function Settings({ session, onBack, onLogout, onPlaybackTest }) 
             <strong>Connections:</strong> {info.active_cons || '—'} / {info.max_connections || '—'}
           </div>
         </div>
-
-        <button
-          type="button"
-          className="btn focusable"
-          data-focusable="true"
-          style={{ minWidth: 320, marginRight: 14 }}
-          onClick={() => onPlaybackTest && onPlaybackTest()}
-        >
-          Open playback test
-        </button>
-
-        <button
-          type="button"
-          className="btn danger focusable"
-          data-focusable="true"
-          style={{ minWidth: 320 }}
-          onClick={() => {
-            clearAllUserData().then(() => {
+        <div className="button-row">
+          <button
+            type="button"
+            className="btn focusable"
+            data-focusable="true"
+            onClick={onEditLogin}
+          >
+            Edit login
+          </button>
+          <button
+            type="button"
+            className="btn danger focusable"
+            data-focusable="true"
+            onClick={() => {
+              clearAllUserData();
               toast('Logged out', 'success');
               onLogout();
-            });
-          }}
-        >
-          Logout &amp; clear account data
-        </button>
-        <p style={{ marginTop: 16, color: 'var(--text-muted)', fontSize: 22 }}>
-          Removes saved credentials, favorites, and checkpoints from this TV.
+            }}
+          >
+            Logout &amp; clear account data
+          </button>
+        </div>
+        <p className="hint">
+          Logging out removes the saved login, favorites and Continue Watching from this TV.
         </p>
+
+        <h2 className="section-title">App</h2>
+        <div className="button-row">
+          <button type="button" className="btn focusable" data-focusable="true" onClick={onThemes}>
+            Theme: {themeName}
+          </button>
+          <button
+            type="button"
+            className="btn focusable"
+            data-focusable="true"
+            onClick={onPlaybackTest}
+          >
+            Open playback test
+          </button>
+        </div>
       </div>
     </div>
   );

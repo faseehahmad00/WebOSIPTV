@@ -1,16 +1,37 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { authenticate } from '../api/xtream';
 import { normalizeServerUrl, saveSession } from '../storage/session';
 import { toast } from '../components/Toast';
 import { bindRemoteKeys, focusFirst, moveFocus } from '../navigation/focus';
 import './Login.css';
 
-export default function Login({ onSuccess, onRequestExit }) {
-  const [playlistName, setPlaylistName] = useState('');
-  const [server, setServer] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+/**
+ * Sign-in form. In edit mode it starts from the saved login (`initial`), which
+ * stays in storage until the new details have been accepted by the provider.
+ */
+export default function Login({
+  mode = 'login',
+  initial = null,
+  notice = '',
+  onSuccess,
+  onCancel,
+  onRequestExit,
+}) {
+  const editing = mode === 'edit';
+  const [playlistName, setPlaylistName] = useState(initial?.playlistName || '');
+  const [server, setServer] = useState(initial?.server || '');
+  const [username, setUsername] = useState(initial?.username || '');
+  const [password, setPassword] = useState(initial?.password || '');
   const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState(notice);
+  const closedRef = useRef(false);
+
+  useEffect(() => {
+    closedRef.current = false;
+    return () => {
+      closedRef.current = true;
+    };
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => focusFirst(), 40);
@@ -20,7 +41,8 @@ export default function Login({ onSuccess, onRequestExit }) {
   useEffect(() => {
     return bindRemoteKeys({
       onBack: () => {
-        if (onRequestExit) onRequestExit();
+        if (onCancel) onCancel();
+        else if (onRequestExit) onRequestExit();
       },
       onArrow: (dir) => {
         // Vertical form: always step between fields with up/down
@@ -66,7 +88,7 @@ export default function Login({ onSuccess, onRequestExit }) {
         }
       },
     });
-  }, [onRequestExit]);
+  }, [onCancel, onRequestExit]);
 
   async function handleSubmit(e) {
     e?.preventDefault?.();
@@ -74,10 +96,14 @@ export default function Login({ onSuccess, onRequestExit }) {
       toast('Please fill in all fields', 'error');
       return;
     }
+    if (loading) return;
     setLoading(true);
+    setMessage('');
     try {
       const normalized = normalizeServerUrl(server);
       const data = await authenticate(normalized, username.trim(), password);
+      // Cancelled while checking: keep the old login
+      if (closedRef.current) return;
       const session = {
         playlistName: playlistName.trim(),
         server: normalized,
@@ -87,12 +113,13 @@ export default function Login({ onSuccess, onRequestExit }) {
         serverInfo: data.server_info || {},
         savedAt: Date.now(),
       };
-      await saveSession(session);
-      toast('Logged in successfully', 'success');
+      saveSession(session);
+      toast(editing ? 'Login updated' : 'Logged in successfully', 'success');
       onSuccess(session);
     } catch (err) {
-      toast(err.message || 'Login failed', 'error');
-    } finally {
+      if (closedRef.current) return;
+      const reason = (err && err.message) || 'Login failed';
+      setMessage(editing ? `Not saved: ${reason}. Your previous login is unchanged.` : reason);
       setLoading(false);
     }
   }
@@ -101,7 +128,14 @@ export default function Login({ onSuccess, onRequestExit }) {
     <div className="screen login-screen">
       <form className="login-card" onSubmit={handleSubmit}>
         <h1>HomeTV</h1>
-        <p className="subtitle">Sign in with your Xtream Codes playlist</p>
+        <p className="subtitle">
+          {editing ? 'Edit your saved login' : 'Sign in with your Xtream Codes playlist'}
+        </p>
+        {message ? (
+          <p className="login-message" role="alert">
+            {message}
+          </p>
+        ) : null}
 
         <div className="field">
           <label className="label" htmlFor="playlistName">
@@ -162,14 +196,27 @@ export default function Login({ onSuccess, onRequestExit }) {
           />
         </div>
 
-        <button
-          type="submit"
-          className="btn primary focusable login-submit"
-          data-focusable="true"
-          disabled={loading}
-        >
-          {loading ? 'Connecting…' : 'Login'}
-        </button>
+        <div className="login-actions">
+          {/* Stays enabled while checking: disabling it would drop the remote's focus */}
+          <button
+            type="submit"
+            className="btn primary focusable"
+            data-focusable="true"
+            aria-busy={loading}
+          >
+            {loading ? 'Checking…' : editing ? 'Save' : 'Login'}
+          </button>
+          {onCancel ? (
+            <button
+              type="button"
+              className="btn focusable"
+              data-focusable="true"
+              onClick={onCancel}
+            >
+              Cancel
+            </button>
+          ) : null}
+        </div>
       </form>
     </div>
   );

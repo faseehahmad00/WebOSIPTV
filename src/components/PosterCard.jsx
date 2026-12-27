@@ -32,7 +32,7 @@ export function PosterCard({
                 return;
               }
             }
-            el.style.opacity = '0.25';
+            el.classList.add('image-missing');
           }}
         />
         <div className="title-bar" title={title}>

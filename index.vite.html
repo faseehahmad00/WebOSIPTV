@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="description" content="HomeTV - Xtream Codes player for webOS" />
     <title>HomeTV</title>
+    <script>
+      // Show the saved theme before the first paint; src/theme.js validates it
+      try {
+        var t = localStorage.getItem('hometv_theme');
+        if (t) document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
