@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { createPlayerController } from '../player/html5';
 import { sanitizeText } from '../player/diagnostics';
 import { bindRemoteKeys, KEY, focusSelector } from '../navigation/focus';
-import { saveCheckpoint, removeCheckpoint, isNearlyFinished, registerWatching } from '../storage/checkpoints';
+import { saveCheckpoint, finishWatching, isNearlyFinished, registerWatching } from '../storage/checkpoints';
 import { toast } from './Toast';
 import { Icon } from './Icons';
 import './Player.css';
@@ -361,7 +361,7 @@ export default function Player({
         }
 
         if (it && !it.live && isNearlyFinished(t, d)) {
-          removeCheckpoint(it.type, it.id, it.extra || '');
+          finishWatching(it);
         } else if (it && !it.live) {
           try {
             persistProgressRef.current(true);

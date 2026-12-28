@@ -1,4 +1,5 @@
 import { storageKey } from './keys';
+import { markWatched } from './watched';
 
 const KEY = storageKey('checkpoints');
 const MAX_ITEMS = 40;
@@ -117,6 +118,12 @@ export function registerWatching(data) {
   return commitEntry(key, buildEntry({ ...prev, ...data }, pos, duration || Number(prev?.duration) || 0));
 }
 
+/** Watched to the end: no longer in progress, and an episode is marked as watched. */
+export function finishWatching({ type, id, extra }) {
+  removeCheckpoint(type, id, extra || '');
+  if (type === 'episode') markWatched(id);
+}
+
 /**
  * Persist progress during playback. Returns true if stored.
  * Stores the position as given, also when it is lower than before (rewind, replay),
@@ -130,7 +137,7 @@ export function saveCheckpoint(data) {
   const duration = normalizeDuration(position, data.duration);
 
   if (isNearlyFinished(position, duration)) {
-    removeCheckpoint(data.type, data.id, data.extra || '');
+    finishWatching(data);
     return false;
   }
 

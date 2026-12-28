@@ -7,34 +7,45 @@ import {
   getSeriesContinue,
   formatResumeLabel,
   isNearlyFinished,
+  normalizeDuration,
 } from '../storage/checkpoints';
 import { focusSelector } from '../navigation/focus';
 import ScreenHeader from '../components/ScreenHeader';
+import EpisodeRow from '../components/EpisodeRow';
+import { toSeasons } from '../catalog/episodes';
+import { text } from '../catalog/lists';
+import { getWatched } from '../storage/watched';
 import './Detail.css';
 
-function buildPlaylist(episodes, seasonKey, series, client) {
-  return episodes.map((ep) => {
-    const ext = ep.container_extension || 'mp4';
-    const extra = `s${seasonKey}e${ep.episode_num || ep.id}`;
-    return {
-      type: 'episode',
-      id: ep.id,
-      extra,
-      seriesId: series.series_id,
-      seriesTitle: series.name,
-      season: seasonKey,
-      episodeNum: ep.episode_num,
-      title: `${series.name} · S${seasonKey}E${ep.episode_num || ''}`,
-      subtitle: ep.title || ep.name || '',
-      poster: series.cover,
-      url: client.seriesUrl(ep.id, ext),
-      urlList: client.seriesUrlCandidates
-        ? client.seriesUrlCandidates(ep.id, ext)
-        : [client.seriesUrl(ep.id, ext)],
-      ext,
-      live: false,
-    };
+/**
+ * Episodes in order, so playback goes on into the next season. Season 0 holds
+ * specials, which are neither before the first season nor after the last.
+ */
+function buildPlaylist(seasons, specials, series, client) {
+  const list = [];
+  seasons.forEach(({ season, episodes }) => {
+    if ((Number(season) === 0) !== specials) return;
+    episodes.forEach((ep, index) => {
+      const number = ep.num || index + 1;
+      list.push({
+        type: 'episode',
+        id: ep.id,
+        extra: `s${season}e${ep.num || ep.id}`,
+        seriesId: series.series_id,
+        seriesTitle: series.name,
+        season,
+        episodeNum: number,
+        title: `${series.name} · S${season}E${number}`,
+        subtitle: ep.title,
+        poster: series.cover,
+        url: client.seriesUrl(ep.id, ep.ext),
+        urlList: client.seriesUrlCandidates(ep.id, ep.ext),
+        ext: ep.ext,
+        live: false,
+      });
+    });
   });
+  return list;
 }
 
 export default function SeriesDetail({ client, series, onBack, onPlay, view, resumeTick = 0 }) {
@@ -75,10 +86,9 @@ export default function SeriesDetail({ client, series, onBack, onPlay, view, res
       try {
         const data = await client.getSeriesInfo(series.series_id);
         if (cancelled) return;
-        setInfo(data);
-        const seasons = Object.keys(data?.episodes || {}).sort(
-          (a, b) => Number(a) - Number(b)
-        );
+        const list = toSeasons(data?.episodes);
+        setInfo({ plot: text(data?.info?.plot), seasons: list });
+        const seasons = list.map((group) => group.season);
         const wanted = view.seasonKey || findContinue()?.season;
         const preferred =
           wanted != null && seasons.includes(String(wanted)) ? String(wanted) : seasons[0] || null;
@@ -110,50 +120,22 @@ export default function SeriesDetail({ client, series, onBack, onPlay, view, res
     onBack();
   }
 
-  const seasonKeys = useMemo(
-    () => Object.keys(info?.episodes || {}).sort((a, b) => Number(a) - Number(b)),
-    [info]
-  );
+  const seasons = info ? info.seasons : [];
+  const episodes = (seasons.find((group) => group.season === seasonKey) || { episodes: [] }).episodes;
+  // Read again after playing something
+  const watched = useMemo(getWatched, [resumeTick]);
 
-  const episodes = useMemo(() => {
-    if (!info?.episodes || seasonKey == null) return [];
-    return info.episodes[seasonKey] || [];
-  }, [info, seasonKey]);
-
-  const playlist = useMemo(
-    () => buildPlaylist(episodes, seasonKey, series, client),
-    [episodes, seasonKey, series, client]
-  );
-
-  function playEpisode(index, startAt = 0) {
-    const item = playlist[index];
-    if (!item) return;
-    onPlay({
-      ...item,
-      playlist,
-      playlistIndex: index,
-      startAt: startAt || 0,
-    });
-  }
-
-  function continuePlaying() {
-    const cont = continueCp;
-    if (!cont || !info?.episodes) return;
-    const season = String(cont.season);
-    const eps = info.episodes[season] || [];
-    const list = buildPlaylist(eps, season, series, client);
-    const index = list.findIndex((p) => String(p.id) === String(cont.id));
-    if (index < 0) {
+  function play(id, startAt) {
+    // By id: the provider may have moved a saved episode to another season
+    const group = seasons.find((g) => g.episodes.some((ep) => String(ep.id) === String(id)));
+    if (!group) {
       toast('Could not find saved episode', 'error');
       return;
     }
-    if (String(seasonKey) !== season) setSeasonKey(season);
-    onPlay({
-      ...list[index],
-      playlist: list,
-      playlistIndex: index,
-      startAt: cont.position || 0,
-    });
+    const playlist = buildPlaylist(seasons, Number(group.season) === 0, series, client);
+    const index = playlist.findIndex((item) => String(item.id) === String(id));
+    setSeasonKey(group.season);
+    onPlay({ ...playlist[index], playlist, playlistIndex: index, startAt });
   }
 
   const canContinue = !!continueCp;
@@ -163,8 +145,8 @@ export default function SeriesDetail({ client, series, onBack, onPlay, view, res
       <ScreenHeader
         title={series.name}
         subtitle={
-          info?.info?.plot
-            ? String(info.info.plot).slice(0, 140) + (info.info.plot.length > 140 ? '…' : '')
+          info?.plot
+            ? info.plot.slice(0, 140) + (info.plot.length > 140 ? '…' : '')
             : 'Series detail'
         }
         onBack={goBack}
@@ -208,7 +190,7 @@ export default function SeriesDetail({ client, series, onBack, onPlay, view, res
                 className="btn primary focusable detail-continue"
                 data-focusable="true"
                 data-detail-play="true"
-                onClick={continuePlaying}
+                onClick={() => play(continueCp.id, continueCp.position || 0)}
               >
                 <span>Continue playing</span>
                 <span className="detail-continue-sub">
@@ -217,14 +199,14 @@ export default function SeriesDetail({ client, series, onBack, onPlay, view, res
                 </span>
               </button>
             ) : null}
-            {info?.info?.plot ? <p className="detail-plot">{info.info.plot}</p> : null}
+            {info.plot ? <p className="detail-plot">{info.plot}</p> : null}
           </div>
           <div className="sidebar">
-            {seasonKeys.map((k) => (
+            {seasons.map(({ season: k }) => (
               <button
                 key={k}
                 type="button"
-                className={`sidebar-item focusable ${String(seasonKey) === String(k) ? 'active' : ''}`}
+                className={`sidebar-item focusable ${seasonKey === k ? 'active' : ''}`}
                 data-focusable="true"
                 onClick={() => setSeasonKey(k)}
               >
@@ -233,20 +215,25 @@ export default function SeriesDetail({ client, series, onBack, onPlay, view, res
             ))}
           </div>
           <div className="episode-list">
-            {episodes.map((ep, index) => (
-              <button
-                key={ep.id}
-                data-focus-key={`episode:${ep.id}`}
-                type="button"
-                className="list-row focusable"
-                data-focusable="true"
-                data-detail-play={!canContinue && index === 0 ? 'true' : undefined}
-                onClick={() => playEpisode(index, 0)}
-              >
-                E{ep.episode_num || index + 1}
-                {ep.title || ep.name ? ` · ${ep.title || ep.name}` : ''}
-              </button>
-            ))}
+            {episodes.map((ep, index) => {
+              const cp = getCheckpoint('episode', ep.id, `s${seasonKey}e${ep.num || ep.id}`);
+              const position = cp && !isNearlyFinished(cp.position, cp.duration) ? cp.position : 0;
+              const duration = ep.duration || normalizeDuration(position, cp && cp.duration);
+              return (
+                <EpisodeRow
+                  key={ep.id}
+                  focusKey={`episode:${ep.id}`}
+                  number={ep.num || index + 1}
+                  title={ep.title}
+                  image={ep.image}
+                  duration={duration}
+                  position={position}
+                  watched={!!watched[ep.id]}
+                  isDefault={!canContinue && index === 0}
+                  onClick={() => play(ep.id, 0)}
+                />
+              );
+            })}
             {!episodes.length ? <div className="empty">No episodes</div> : null}
           </div>
         </div>

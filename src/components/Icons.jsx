@@ -112,6 +112,12 @@ export function Icon({ name, size = 28, className = '' }) {
           <circle cx="12" cy="12" r="8" {...stroke} />
         </svg>
       );
+    case 'check':
+      return (
+        <svg {...common}>
+          <path d="M5 12.5l4.5 4.5L19 7.5" {...stroke} />
+        </svg>
+      );
     default:
       return null;
   }
