@@ -203,6 +203,21 @@ function moveFocusInRow(dir, current) {
   return dir === 'right' ? current : undefined;
 }
 
+/**
+ * Up/down inside a [data-focus-column] steps through it and stops at its end; up from
+ * the top goes on to the page header. A [data-focus-column="active"] is entered at its
+ * active item, whatever is nearest (see moveFocus).
+ */
+function moveFocusInColumn(dir, current) {
+  if (dir !== 'up' && dir !== 'down') return undefined;
+  const column = current.closest('[data-focus-column]');
+  if (!column) return undefined;
+  const items = getFocusables(column);
+  const next = items[items.indexOf(current) + (dir === 'down' ? 1 : -1)];
+  if (next) return focusEl(next);
+  return dir === 'down' ? current : undefined;
+}
+
 export function moveFocus(dir, root = activeRoot()) {
   const items = getFocusables(root);
   if (!items.length) return null;
@@ -216,10 +231,18 @@ export function moveFocus(dir, root = activeRoot()) {
   const rowResult = moveFocusInRow(dir, current);
   if (rowResult !== undefined) return rowResult;
 
+  const columnResult = moveFocusInColumn(dir, current);
+  if (columnResult !== undefined) return columnResult;
+
   if ((current.classList && current.classList.contains('poster-card')) || (current.closest && current.closest('.grid'))) {
     const gridResult = moveFocusInPosterGrid(dir, current);
     if (gridResult !== undefined) return gridResult;
   }
+
+  // Left out of an area marked with [data-focus-left] goes to that element, if it is there
+  const area = dir === 'left' && current.closest('[data-focus-left]');
+  const beside = area && items.find((el) => el.matches(area.getAttribute('data-focus-left')));
+  if (beside) return focusEl(beside);
 
   let best = null;
   let bestScore = Infinity;
@@ -232,6 +255,9 @@ export function moveFocus(dir, root = activeRoot()) {
       best = el;
     }
   }
+
+  const column = best && best.closest('[data-focus-column="active"]');
+  if (column && !column.contains(current)) best = column.querySelector('.active') || best;
 
   if (best) focusEl(best);
   return best;

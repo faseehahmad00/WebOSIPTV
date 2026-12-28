@@ -1,6 +1,6 @@
 export function CategoryList({ categories, activeId, onSelect, counts, allCount }) {
   return (
-    <div className="sidebar">
+    <div className="sidebar" data-focus-column="active">
       <button
         type="button"
         className={`sidebar-item focusable ${activeId == null || activeId === '' ? 'active' : ''}`}
