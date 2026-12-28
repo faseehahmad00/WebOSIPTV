@@ -14,7 +14,8 @@ function isHlsCandidate(url) {
   return /\.m3u8(\?|#|$)/i.test(String(url || ''));
 }
 
-const RETRY_DELAYS_MS = [10000, 20000, 3000];
+/** Never two at once: many accounts allow a single stream, and need a moment to notice it ended */
+const RETRY_DELAYS_MS = [4000, 10000, 20000];
 /** Save often — 2 min alone is too sparse if pause hooks miss */
 const CHECKPOINT_INTERVAL_MS = 30 * 1000;
 /** If a resumed stream hasn't reached its position by now, it is playing from elsewhere */
@@ -24,6 +25,8 @@ const PLAYED_SEC = 2;
 const STABLE_SEC = 30;
 /** An end this close to the full length is a real one, also for very short videos */
 const END_SLACK_SEC = 5;
+/** Controls stay this long after the last key */
+const CONTROLS_MS = 6000;
 const NO_TRACKS = { audio: [], text: [], selected: { audio: null, text: null } };
 const DEBUG_STORAGE_KEY = 'hometv.debugPlayback';
 
@@ -52,6 +55,33 @@ function formatTime(sec) {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
+/**
+ * Play/pause and the two buttons above it are far apart, so the nearest one is not a good
+ * guide there: up or right from play leads to the audio and subtitles, left to Back.
+ * Returns whether the key was used.
+ */
+function moveInPlayer(dir, from, root) {
+  const find = (name) => root && root.querySelector(`[data-player-${name}="true"]`);
+  const play = find('play');
+  const back = find('back');
+  const tracksButton = find('tracks');
+  let next;
+  if (from && from === play) {
+    if (dir === 'down') return false;
+    next = dir === 'left' ? back : tracksButton || (dir === 'up' ? back : null);
+  } else if (from && from === back) {
+    next = dir === 'down' ? play : dir === 'right' ? tracksButton || play : null;
+  } else if (from && from === tracksButton) {
+    next = dir === 'down' ? play : dir === 'left' ? back : null;
+  } else if (dir === 'up' && from && from.closest('.player-live-transport')) {
+    next = play;
+  } else {
+    return false;
+  }
+  if (next) next.focus();
+  return true;
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -70,6 +100,8 @@ export default function Player({
   const [duration, setDuration] = useState(0);
   const [paused, setPaused] = useState(false);
   const [retryLabel, setRetryLabel] = useState('');
+  /** Shown with it when the provider says every stream of the account is taken */
+  const [accountNote, setAccountNote] = useState('');
   const [sliderPct, setSliderPct] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [tracks, setTracks] = useState(NO_TRACKS);
@@ -108,6 +140,8 @@ export default function Player({
   /** Audio and subtitles the user picked, kept for the next episode or channel */
   const trackChoicesRef = useRef({});
   const controlsVisibleRef = useRef(true);
+  /** Control that had focus when the controls were hidden: hiding it takes its focus away */
+  const lastControlRef = useRef(null);
   const currentRef = useRef(startPosition || 0);
   const durationUiRef = useRef(0);
 
@@ -213,9 +247,12 @@ export default function Player({
     setControlsVisible(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => {
+      const el = document.activeElement;
+      const root = overlayRef.current;
+      lastControlRef.current = root && root.contains(el) ? el : null;
       controlsVisibleRef.current = false;
       setControlsVisible(false);
-    }, 4500);
+    }, CONTROLS_MS);
   }, []);
 
   /** Focus play/pause unless a player control already has focus. */
@@ -224,6 +261,11 @@ export default function Player({
     if (!root) return;
     const el = document.activeElement;
     if (el && root.contains(el) && !el.disabled) return;
+    const last = lastControlRef.current;
+    if (last && root.contains(last) && !last.disabled) {
+      last.focus();
+      return;
+    }
     focusSelector('[data-player-play="true"]', root);
   }, []);
 
@@ -475,10 +517,31 @@ export default function Player({
       throw lastError || new Error('All stream URLs failed');
     }
 
+    /** A second device on the same account is a common reason for a stream to break off */
+    async function checkAccount() {
+      try {
+        const account = await client.getAccount();
+        const allowed = Number(account.max_connections) || 0;
+        const used = Number(account.active_cons) || 0;
+        if (cancelled || !retrying || !allowed || used < allowed) return;
+        setAccountNote(
+          `Your provider says ${used} of ${allowed} allowed ${
+            allowed === 1 ? 'stream is' : 'streams are'
+          } in use. Stop playback on your other devices.`
+        );
+      } catch (_) {
+        /* the retries go on without it */
+      }
+    }
+
     async function runRetries(reason) {
       if (retrying || cancelled) return;
       retrying = true;
       persistProgressRef.current(true);
+      /** This address worked, so it is tried again before the others */
+      let sameFirst = streamOpenRef.current;
+      setAccountNote('');
+      checkAccount();
       streamOpenRef.current = false;
       const startAt = item.live ? 0 : resumeAtRef.current || 0;
       let lastError = reason;
@@ -500,7 +563,8 @@ export default function Player({
         setRetryLabel(`Retrying ${attempt}/3…`);
         try {
           if (urlList.length > 1) {
-            urlIndexRef.current = (urlIndexRef.current + 1) % urlList.length;
+            if (!sameFirst) urlIndexRef.current = (urlIndexRef.current + 1) % urlList.length;
+            sameFirst = false;
             const rotated = [
               ...urlList.slice(urlIndexRef.current),
               ...urlList.slice(0, urlIndexRef.current),
@@ -528,6 +592,7 @@ export default function Player({
           }
           if (cancelled) return;
           setRetryLabel('');
+          setAccountNote('');
           setBuffering(false);
           setPaused(false);
           retrying = false;
@@ -557,6 +622,7 @@ export default function Player({
 
     (async () => {
       setRetryLabel('');
+      setAccountNote('');
       setBuffering(true);
       try {
         await openFailFast(resumeAtRef.current);
@@ -623,7 +689,7 @@ export default function Player({
           previewPct(next);
           return true; // consume — don't move focus
         }
-        return false;
+        return moveInPlayer(dir, el, overlayRef.current);
       },
       onEnter: () => {
         const wasHidden = !controlsVisibleRef.current;
@@ -649,7 +715,8 @@ export default function Player({
           return;
         }
         togglePlayback();
-        setTimeout(ensurePlayerFocus, 40);
+        // Pressing OK again must undo this
+        setTimeout(() => focusSelector('[data-player-play="true"]', overlayRef.current), 40);
       },
       onMedia,
     });
@@ -734,17 +801,6 @@ export default function Player({
   }
 
   const canChooseTracks = tracks.audio.length > 1 || tracks.text.length > 0;
-  const tracksButton = canChooseTracks ? (
-    <button
-      type="button"
-      className="player-chip player-tracks-btn focusable"
-      data-focusable="true"
-      data-player-tracks="true"
-      onClick={() => setTrackMenuOpen(true)}
-    >
-      Audio &amp; Subtitles
-    </button>
-  ) : null;
 
   const displayCurrent = dragging
     ? duration > 0
@@ -757,14 +813,17 @@ export default function Player({
   return (
     <div
       ref={overlayRef}
-      className="player-overlay"
+      className={`player-overlay ${retryLabel ? 'is-closed' : ''}`}
       onMouseMove={bumpControls}
       onClick={() => {
         if (!controlsVisible) bumpControls();
       }}
     >
       {buffering || retryLabel ? (
-        <div className="player-buffer">{retryLabel || 'Buffering…'}</div>
+        <div className="player-buffer">
+          {retryLabel || 'Buffering…'}
+          {retryLabel && accountNote ? <div className="player-buffer-note">{accountNote}</div> : null}
+        </div>
       ) : null}
 
       {debugEnabled ? (
@@ -806,6 +865,7 @@ export default function Player({
               type="button"
               className="icon-btn player-back-icon focusable"
               data-focusable="true"
+              data-player-back="true"
               aria-label="Back"
               onClick={(e) => {
                 e.preventDefault();
@@ -820,6 +880,19 @@ export default function Player({
               {item.subtitle ? <div className="player-sub">{item.subtitle}</div> : null}
             </div>
           </div>
+          {canChooseTracks ? (
+            <button
+              type="button"
+              className="player-chip player-tracks-btn focusable"
+              data-focusable="true"
+              data-player-tracks="true"
+              onClick={() => setTrackMenuOpen(true)}
+            >
+              {[tracks.audio.length > 1 && 'Audio', tracks.text.length > 0 && 'Subtitles']
+                .filter(Boolean)
+                .join(' & ')}
+            </button>
+          ) : null}
         </div>
 
         <div className="player-center-zone">
@@ -938,7 +1011,6 @@ export default function Player({
                 >
                   <Icon name="forward" size={28} />
                 </button>
-                {tracksButton}
               </div>
             </>
           ) : (
@@ -968,7 +1040,6 @@ export default function Player({
                 >
                   <Icon name="next" size={26} />
                 </button>
-                {tracksButton}
               </div>
             </>
           )}

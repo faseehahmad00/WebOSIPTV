@@ -293,6 +293,9 @@ export function createXtreamClient(session) {
     username,
     password,
 
+    /** Status of the account, with the number of streams in use and allowed */
+    getAccount: async () => (await api({})).user_info || {},
+
     getLiveCategories: () => api({ action: 'get_live_categories' }),
     getLiveStreams: (categoryId) =>
       api({

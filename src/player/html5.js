@@ -13,6 +13,8 @@ const SEEK_LOCK_MS = 5000;
 const SEEK_STICKY_MS = 10000;
 const OPEN_TIMEOUT_MS = 18000;
 const FRAME_WAIT_MS = 10000;
+/** Errors this soon after the start are reported a little later: some pass by themselves */
+const EARLY_ERROR_MS = 2500;
 
 function openTimeoutMs(opts) {
   const n = opts && Number(opts.timeoutMs);
@@ -606,8 +608,11 @@ export function createPlayerController({
       startTimer();
       // Allow media errors only after a stable start (skip transient open glitches)
       setTimeout(() => {
-        if (prepared) emitMediaErrors = true;
-      }, 2500);
+        if (!prepared || videoEl !== video) return;
+        emitMediaErrors = true;
+        // A stream that broke off meanwhile won't report it again
+        if (video.error && onError) onError(mediaErrorMessage(video, 'HTML5 media error'));
+      }, EARLY_ERROR_MS);
     } catch (e) {
       diagnostics.log('open-failed', {
         detail: e && e.message ? e.message : String(e),

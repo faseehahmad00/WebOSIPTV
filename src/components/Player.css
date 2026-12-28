@@ -9,6 +9,11 @@
   color: var(--on-media);
 }
 
+/* No video behind it: hide the page */
+.player-overlay.is-closed {
+  background: var(--video-bg);
+}
+
 .player-buffer {
   position: absolute;
   top: 50%;
@@ -19,6 +24,15 @@
   background: var(--player-buffer-bg);
   border-radius: 10px;
   font-size: 28px;
+  text-align: center;
+}
+
+.player-buffer-note {
+  max-width: 760px;
+  margin-top: 12px;
+  color: var(--on-media-muted);
+  font-size: 24px;
+  line-height: 1.35;
 }
 
 .player-diagnostics {
@@ -120,7 +134,7 @@
 
 .player-top {
   display: flex;
-  justify-content: flex-start;
+  justify-content: space-between;
   align-items: flex-start;
 }
 
@@ -385,6 +399,7 @@
 
 .player-tracks-btn {
   flex-shrink: 0;
+  margin-left: 40px;
 }
 
 .track-menu {
