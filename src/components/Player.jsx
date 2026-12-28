@@ -15,7 +15,11 @@ function isHlsCandidate(url) {
 }
 
 /** Never two at once: many accounts allow a single stream, and need a moment to notice it ended */
-const RETRY_DELAYS_MS = [4000, 10000, 20000];
+const RETRY_DELAYS_MS = [5000, 12000, 20000];
+/** Between two addresses of the same stream, for the same reason */
+const NEXT_ADDRESS_MS = 1500;
+/** Our own closed stream no longer counts after this long */
+const ACCOUNT_CHECK_MS = 10000;
 /** Save often — 2 min alone is too sparse if pause hooks miss */
 const CHECKPOINT_INTERVAL_MS = 30 * 1000;
 /** If a resumed stream hasn't reached its position by now, it is playing from elsewhere */
@@ -56,25 +60,32 @@ function formatTime(sec) {
 }
 
 /**
- * Play/pause and the two buttons above it are far apart, so the nearest one is not a good
- * guide there: up or right from play leads to the audio and subtitles, left to Back.
+ * Arrow keys between the controls. The nearest one is not a good guide here: play/pause and
+ * the two buttons above it are far apart, and the middle of the long seek bar can be nearer
+ * than the next button of the row below it.
  * Returns whether the key was used.
  */
 function moveInPlayer(dir, from, root) {
-  const find = (name) => root && root.querySelector(`[data-player-${name}="true"]`);
-  const play = find('play');
-  const back = find('back');
-  const tracksButton = find('tracks');
-  let next;
-  if (from && from === play) {
+  if (!from || !root) return false;
+  const find = (selector) => root.querySelector(selector);
+  const play = find('[data-player-play="true"]');
+  const back = find('[data-player-back="true"]');
+  const tracksButton = find('[data-player-tracks="true"]');
+  const row = from.closest('.player-transport');
+  let next = null;
+  if (row) {
+    if (dir === 'up') next = find('.player-seek') || play;
+    else if (dir !== 'down') {
+      const buttons = Array.from(row.querySelectorAll('.player-chip')).filter((el) => !el.disabled);
+      next = buttons[buttons.indexOf(from) + (dir === 'right' ? 1 : -1)];
+    }
+  } else if (from === play) {
     if (dir === 'down') return false;
     next = dir === 'left' ? back : tracksButton || (dir === 'up' ? back : null);
-  } else if (from && from === back) {
+  } else if (from === back) {
     next = dir === 'down' ? play : dir === 'right' ? tracksButton || play : null;
-  } else if (from && from === tracksButton) {
+  } else if (from === tracksButton) {
     next = dir === 'down' ? play : dir === 'left' ? back : null;
-  } else if (dir === 'up' && from && from.closest('.player-live-transport')) {
-    next = play;
   } else {
     return false;
   }
@@ -502,6 +513,10 @@ export default function Player({
         if (cancelled) return;
         const url = urlList[i] || item.url;
         urlIndexRef.current = i;
+        if (i > 0) {
+          await sleep(NEXT_ADDRESS_MS);
+          if (cancelled) return;
+        }
         try {
           await tryOpen(url, startAt);
           return;
@@ -517,17 +532,21 @@ export default function Player({
       throw lastError || new Error('All stream URLs failed');
     }
 
-    /** A second device on the same account is a common reason for a stream to break off */
+    /**
+     * A second device on the same account is a common reason for a stream to break off. Only
+     * asked while nothing of ours has been open for a while: the provider goes on counting a
+     * closed stream for some seconds.
+     */
     async function checkAccount() {
       try {
         const account = await client.getAccount();
         const allowed = Number(account.max_connections) || 0;
         const used = Number(account.active_cons) || 0;
-        if (cancelled || !retrying || !allowed || used < allowed) return;
+        if (cancelled || !retrying) return;
         setAccountNote(
-          `Your provider says ${used} of ${allowed} allowed ${
-            allowed === 1 ? 'stream is' : 'streams are'
-          } in use. Stop playback on your other devices.`
+          allowed && used >= allowed
+            ? `Your provider says all streams of your account are in use (${used} of ${allowed}). If another device is playing, stop it there.`
+            : ''
         );
       } catch (_) {
         /* the retries go on without it */
@@ -541,7 +560,6 @@ export default function Player({
       /** This address worked, so it is tried again before the others */
       let sameFirst = streamOpenRef.current;
       setAccountNote('');
-      checkAccount();
       streamOpenRef.current = false;
       const startAt = item.live ? 0 : resumeAtRef.current || 0;
       let lastError = reason;
@@ -557,7 +575,14 @@ export default function Player({
         const delay = RETRY_DELAYS_MS[attempt - 1];
         setRetryLabel(`Failed — retry ${attempt}/3 in ${Math.round(delay / 1000)}s…`);
         setBuffering(true);
-        await sleep(delay);
+        if (delay > ACCOUNT_CHECK_MS) {
+          await sleep(ACCOUNT_CHECK_MS);
+          if (cancelled) return;
+          checkAccount();
+          await sleep(delay - ACCOUNT_CHECK_MS);
+        } else {
+          await sleep(delay);
+        }
         if (cancelled) return;
 
         setRetryLabel(`Retrying ${attempt}/3…`);
@@ -572,6 +597,10 @@ export default function Player({
             let opened = false;
             let err = null;
             for (let i = 0; i < rotated.length; i++) {
+              if (i > 0) {
+                await sleep(NEXT_ADDRESS_MS);
+                if (cancelled) return;
+              }
               try {
                 await tryOpen(rotated[i], startAt);
                 opened = true;
