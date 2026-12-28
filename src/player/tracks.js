@@ -1,6 +1,7 @@
 /**
  * Audio and subtitle tracks: reading what the player reports, names to show and
- * switching. On the TV they come from the <video> element, in the Simulator from hls.js.
+ * switching. On the TV they come from the <video> element and, for subtitles inside a file,
+ * from its media service (tvSubtitles.js); in the Simulator from hls.js.
  */
 
 /** Codes of two and three letters. Intl.DisplayNames needs a newer browser than these TVs have */
@@ -88,24 +89,30 @@ function isSubtitle(track) {
   return track.kind === 'subtitles' || track.kind === 'captions';
 }
 
-/** The <video> element: `enabled` for audio, `mode` for subtitles */
-function videoSource(video) {
+/** The <video> element: `enabled` for audio, `mode` for subtitles unless the TV has its own */
+function videoSource(video, tvSubtitles) {
   const audio = () => toList(video.audioTracks);
   const text = () => toList(video.textTracks);
   const describe = (track, index) => ({ index, language: track.language, name: track.label });
+  const fromTv = () => tvSubtitles && tvSubtitles.read().length > 0;
   return {
     read: () => ({
       audio: withLabels(audio().map(describe)),
       text: withLabels(
-        text()
-          .map((track, index) => ({ ...describe(track, index), wanted: isSubtitle(track) }))
-          .filter((track) => track.wanted)
+        fromTv()
+          ? tvSubtitles.read()
+          : text()
+              .map((track, index) => ({ ...describe(track, index), wanted: isSubtitle(track) }))
+              .filter((track) => track.wanted)
       ),
     }),
     selected: () => {
       const playing = audio().findIndex((track) => track.enabled);
       const showing = text().findIndex((track) => isSubtitle(track) && track.mode === 'showing');
-      return { audio: playing < 0 ? null : playing, text: showing < 0 ? null : showing };
+      return {
+        audio: playing < 0 ? null : playing,
+        text: fromTv() ? tvSubtitles.selected() : showing < 0 ? null : showing,
+      };
     },
     select: (kind, index) => {
       if (kind === 'audio') {
@@ -113,6 +120,10 @@ function videoSource(video) {
         audio().forEach((track, i) => {
           track.enabled = i === index;
         });
+        return;
+      }
+      if (fromTv()) {
+        tvSubtitles.select(index);
         return;
       }
       text().forEach((track, i) => {
@@ -162,7 +173,7 @@ const SWITCH_CHECK_MS = 8000;
  * Keeps the tracks of the open stream. `choices` holds what the user picked, also for
  * the next stream: pass the same object again.
  */
-export function createTrackSelector({ choices = {}, onTracks, onRefused }) {
+export function createTrackSelector({ choices = {}, onTracks, onRefused, tvSubtitles }) {
   let video = null;
   let source = null;
   let tracks = { audio: [], text: [] };
@@ -206,7 +217,7 @@ export function createTrackSelector({ choices = {}, onTracks, onRefused }) {
 
   function open(nextVideo, hls) {
     video = nextVideo;
-    source = hls ? hlsSource(hls) : videoSource(nextVideo);
+    source = hls ? hlsSource(hls) : videoSource(nextVideo, tvSubtitles);
     update();
   }
 

@@ -7,6 +7,7 @@
 import Hls from 'hls.js';
 import { isSimulator, isWebOS } from '../platform';
 import { createTrackSelector } from './tracks';
+import { createTvSubtitles } from './tvSubtitles';
 import { createPlaybackDiagnostics, detectUrlKind, sanitizePlaybackUrl } from './diagnostics';
 
 const SEEK_LOCK_MS = 5000;
@@ -130,7 +131,20 @@ export function createPlayerController({
   let seekStickyUntil = 0;
   let seekTargetSec = 0;
   const diagnostics = createPlaybackDiagnostics({ onUpdate: onDiagnostics });
-  const tracks = createTrackSelector({ choices: trackChoices, onTracks, onRefused: onTrackRefused });
+  const tvSubtitles = createTvSubtitles({
+    onFound: (count) => diagnostics.log('subtitles', { detail: `${count} in the file` }),
+    onRefused: () => {
+      diagnostics.log('subtitles', { detail: 'refused by the TV' });
+      delete (trackChoices || {}).text;
+      if (onTrackRefused) onTrackRefused('text');
+    },
+  });
+  const tracks = createTrackSelector({
+    choices: trackChoices,
+    onTracks,
+    onRefused: onTrackRefused,
+    tvSubtitles,
+  });
 
   function stateSuffix(video) {
     const base = mediaStateSuffix(video);
@@ -510,6 +524,7 @@ export function createPlayerController({
 
     video.appendChild(source);
     video.load();
+    tvSubtitles.open(video);
     unmute(video);
     await waitForPlaying(video, waitMs);
     await waitForVideoFrame(video, Math.min(FRAME_WAIT_MS, waitMs));
@@ -662,6 +677,7 @@ export function createPlayerController({
 
   function close() {
     tracks.close();
+    tvSubtitles.close();
     emitMediaErrors = false;
     prepared = false;
     clearTimer();
