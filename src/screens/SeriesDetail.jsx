@@ -94,7 +94,11 @@ export default function SeriesDetail({ client, series, onBack, onPlay, view, res
           wanted != null && seasons.includes(String(wanted)) ? String(wanted) : seasons[0] || null;
         setSeasonKey(preferred);
       } catch (e) {
-        if (!cancelled) setError(e.message || 'Failed to load series');
+        if (!cancelled) {
+          setError(
+            `Could not load the episodes: ${e.message || 'unknown error'}. Go back and open the series again to retry.`
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }

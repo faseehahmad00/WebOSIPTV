@@ -26,7 +26,7 @@ export default function MovieDetail({ client, movie, onBack, onPlay, resumeTick 
         const data = await client.getVodInfo(movie.stream_id);
         if (!cancelled) setInfo(data);
       } catch (e) {
-        if (!cancelled) setError(e.message || 'Failed to load movie details');
+        if (!cancelled) setError(`Could not load the movie details: ${e.message || 'unknown error'}`);
       } finally {
         if (!cancelled) setLoading(false);
       }

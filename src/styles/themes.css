@@ -38,13 +38,13 @@
   --danger-bg: #3a1a1a;
   --danger-text: #ffb4ac;
 
-  --hero-live: linear-gradient(135deg, #0d7377 0%, #14919b 40%, #0a4d68 100%);
+  --hero-live: linear-gradient(135deg, #0c676b 0%, #12838c 40%, #09455e 100%);
   --hero-live-shadow: rgba(13, 115, 119, 0.35);
-  --hero-movies: linear-gradient(145deg, #c2410c 0%, #ea580c 45%, #9a3412 100%);
+  --hero-movies: linear-gradient(145deg, #af3a0b 0%, #d34f0b 45%, #8b2f10 100%);
   --hero-movies-shadow: rgba(194, 65, 12, 0.35);
   --hero-series: linear-gradient(145deg, #6d28d9 0%, #7c3aed 45%, #4c1d95 100%);
   --hero-series-shadow: rgba(109, 40, 217, 0.35);
-  --hero-continue: linear-gradient(145deg, #0f766e 0%, #14b8a6 45%, #115e59 100%);
+  --hero-continue: linear-gradient(145deg, #0c5e58 0%, #109385 45%, #0e4b47 100%);
   --hero-continue-shadow: rgba(15, 118, 110, 0.35);
 }
 
@@ -202,7 +202,7 @@
   --text-muted: #c4a099;
   --border: #5a3644;
 
-  --hero-live: linear-gradient(135deg, #c2410c 0%, #d9480f 45%, #9a3412 100%);
+  --hero-live: linear-gradient(135deg, #ba3e0c 0%, #d0450e 45%, #943211 100%);
   --hero-live-shadow: rgba(217, 72, 15, 0.3);
   --hero-movies: linear-gradient(145deg, #be123c 0%, #d11d4a 45%, #9f1239 100%);
   --hero-movies-shadow: rgba(209, 29, 74, 0.3);
