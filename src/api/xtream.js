@@ -1,5 +1,6 @@
 import { normalizeServerUrl } from '../storage/session';
 import { isSimulator, isWebOS } from '../platform';
+import { maskSecrets, rememberSecrets } from './redact';
 
 const PROXY_PORT = 18443;
 const SERVICE_URI = 'luna://com.hometv.webosiptv.proxy/';
@@ -193,13 +194,8 @@ async function requestViaLuna(server, username, password, params = {}) {
 
 /** Error text can quote the request URL. These messages are shown on screen, so hide the login. */
 function redactLogin(err, username, password) {
-  let message = String((err && err.message) || err || 'Request failed');
-  [password, encodeURIComponent(password || ''), username, encodeURIComponent(username || '')].forEach(
-    (secret) => {
-      if (secret && secret.length > 2) message = message.split(secret).join('***');
-    }
-  );
-  return withStatus(new Error(message), err && err.statusCode);
+  const message = String((err && err.message) || err || 'Request failed');
+  return withStatus(new Error(maskSecrets(message, [username, password])), err && err.statusCode);
 }
 
 async function request(server, username, password, params) {
@@ -283,6 +279,7 @@ function uniqueUrls(list) {
 
 export function createXtreamClient(session) {
   const { server, username, password } = session;
+  rememberSecrets(username, password);
   const base = normalizeServerUrl(server);
 
   const api = (params) => request(server, username, password, params);

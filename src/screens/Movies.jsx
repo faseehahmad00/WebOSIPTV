@@ -163,7 +163,7 @@ export default function Movies({ onBack, onOpenMovie, view }) {
             <div className="grid" ref={gridRef}>
               {visible.map((s, i) => (
                 <PosterCard
-                  key={s.stream_id}
+                  key={`${s.stream_id}:${i}`}
                   focusKey={`movie:${s.stream_id}`}
                   title={s.name}
                   subtitle={
@@ -177,7 +177,7 @@ export default function Movies({ onBack, onOpenMovie, view }) {
                   image={s.stream_icon || s.cover}
                   onClick={() => onOpenMovie(s)}
                   onFocus={() => {
-                    if (i >= visible.length - 6) loadMore();
+                    if (i >= visible.length - 24) loadMore();
                   }}
                 />
               ))}

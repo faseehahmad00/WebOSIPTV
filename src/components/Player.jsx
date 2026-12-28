@@ -16,6 +16,9 @@ const RETRY_DELAYS_MS = [10000, 20000, 3000];
 const CHECKPOINT_INTERVAL_MS = 30 * 1000;
 /** If a resumed stream hasn't reached its position by now, it is playing from elsewhere */
 const RESUME_SETTLE_MS = 60 * 1000;
+/** A stream counts as really playing after this much playback, and as stable after the second */
+const PLAYED_SEC = 2;
+const STABLE_SEC = 30;
 const DEBUG_STORAGE_KEY = 'hometv.debugPlayback';
 
 function readDebugFlag() {
@@ -88,6 +91,9 @@ export default function Player({
   const streamOpenedAtRef = useRef(0);
   const startAtRef = useRef(0);
   const positionTrustedRef = useRef(false);
+  /** Seconds the current stream has really played */
+  const playedSecRef = useRef(0);
+  const switchChannelRef = useRef(null);
   const controlsVisibleRef = useRef(true);
   const currentRef = useRef(startPosition || 0);
   const durationUiRef = useRef(0);
@@ -117,7 +123,9 @@ export default function Player({
         // Resuming: wait until the player has jumped there, unless it plainly didn't
         const arrived =
           startAt > 5
-            ? t >= startAt - 10 || Date.now() - streamOpenedAtRef.current > RESUME_SETTLE_MS
+            ? t >= startAt - 10 ||
+              (playedSecRef.current > PLAYED_SEC &&
+                Date.now() - streamOpenedAtRef.current > RESUME_SETTLE_MS)
             : t >= 5;
         if (!arrived) return;
         positionTrustedRef.current = true;
@@ -283,6 +291,9 @@ export default function Player({
   useEffect(() => {
     let cancelled = false;
     let retrying = false;
+    /** Streams that open but fail again soon share one set of retries, so this always ends */
+    let retriesUsed = 0;
+    let lastSec = 0;
     playingRef.current = item;
     streamOpenRef.current = false;
     positionTrustedRef.current = false;
@@ -365,6 +376,9 @@ export default function Player({
         exitPlayerRef.current();
       },
       onTimeUpdate: (t, d) => {
+        if (t > lastSec && t - lastSec < 2) playedSecRef.current += t - lastSec;
+        lastSec = t;
+        if (playedSecRef.current > STABLE_SEC) retriesUsed = 0;
         if (draggingRef.current) return;
         if (d > 0) {
           durationRef.current = d;
@@ -373,7 +387,8 @@ export default function Player({
         }
         currentRef.current = t;
         setCurrent(t);
-        resumeAtRef.current = t;
+        // A stream that fails right away must not move the place to resume from
+        if (playedSecRef.current > PLAYED_SEC) resumeAtRef.current = t;
         if (d > 0) setPct(Math.min(100, (t / d) * 100));
       },
       onDiagnostics: (next) => {
@@ -389,6 +404,8 @@ export default function Player({
     }, CHECKPOINT_INTERVAL_MS);
 
     async function tryOpen(url, startAt) {
+      playedSecRef.current = 0;
+      lastSec = startAt || 0;
       await controller.open(url, {
         live: !!item.live,
         startAt: item.live ? 0 : startAt,
@@ -435,8 +452,9 @@ export default function Player({
         /* ignore */
       }
 
-      for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+      for (let attempt = retriesUsed + 1; attempt <= RETRY_DELAYS_MS.length; attempt++) {
         if (cancelled) return;
+        retriesUsed = attempt;
         const delay = RETRY_DELAYS_MS[attempt - 1];
         setRetryLabel(`Failed — retry ${attempt}/3 in ${Math.round(delay / 1000)}s…`);
         setBuffering(true);
@@ -459,6 +477,7 @@ export default function Player({
                 opened = true;
                 break;
               } catch (e) {
+                if (cancelled) return;
                 err = e;
                 try {
                   controller.close();
@@ -471,6 +490,7 @@ export default function Player({
           } else {
             await tryOpen(item.url, startAt);
           }
+          if (cancelled) return;
           setRetryLabel('');
           setBuffering(false);
           setPaused(false);
@@ -478,6 +498,7 @@ export default function Player({
           bumpControls();
           return;
         } catch (e) {
+          if (cancelled) return;
           lastError = e?.message || String(e);
           try {
             controller.close();
@@ -486,7 +507,7 @@ export default function Player({
           }
         }
       }
-      setRetryLabel('');
+      setRetryLabel('This stream can’t be played. Press Back and try again later.');
       setBuffering(false);
       retrying = false;
       try {
@@ -494,7 +515,8 @@ export default function Player({
       } catch (_) {
         /* ignore */
       }
-      toast(sanitizeText(lastError) || 'Playback failed after 3 retries', 'error');
+      // The part in brackets is for the diagnostics overlay
+      toast(sanitizeText(lastError).split(' [')[0] || 'Playback failed after 3 retries', 'error');
     }
 
     (async () => {
@@ -588,11 +610,7 @@ export default function Player({
         } else if (code === KEY.REW && !item.live) {
           doSeekBy(-30);
         } else if ((code === KEY.CH_UP || code === KEY.CH_DOWN) && channelList) {
-          const delta = code === KEY.CH_UP ? 1 : -1;
-          const next = channelIndex + delta;
-          if (next >= 0 && next < channelList.length && onSwitchChannel) {
-            onSwitchChannel(channelList[next], next, channelList);
-          }
+          switchChannelRef.current(code === KEY.CH_UP ? 1 : -1);
         }
       },
     });
@@ -666,6 +684,9 @@ export default function Player({
     if (next < 0 || next >= channelList.length) return;
     onSwitchChannel(channelList[next], next, channelList);
   }
+
+  // The key handler outlives a switch between two entries of the same channel
+  switchChannelRef.current = switchChannel;
 
   const displayCurrent = dragging
     ? duration > 0

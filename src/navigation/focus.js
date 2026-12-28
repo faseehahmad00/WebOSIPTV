@@ -176,6 +176,8 @@ function moveFocusInPosterGrid(dir, current) {
   } else if (dir === 'down') {
     nextIdx = idx + cols;
     if (nextIdx >= items.length) {
+      // More cards are on their way: wait, so a held Down keeps its column
+      if (grid.querySelector('.grid-lazy-loader')) return current;
       if (idx < items.length - 1 && Math.floor(idx / cols) < Math.floor((items.length - 1) / cols)) {
         nextIdx = items.length - 1;
       } else {

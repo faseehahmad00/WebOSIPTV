@@ -162,7 +162,7 @@ export default function Series({ onBack, onOpenSeries, view }) {
             <div className="grid" ref={gridRef}>
               {visible.map((s, i) => (
                 <PosterCard
-                  key={s.series_id}
+                  key={`${s.series_id}:${i}`}
                   focusKey={`series:${s.series_id}`}
                   title={s.name}
                   subtitle={
@@ -175,7 +175,7 @@ export default function Series({ onBack, onOpenSeries, view }) {
                   image={s.cover}
                   onClick={() => onOpenSeries(s)}
                   onFocus={() => {
-                    if (i >= visible.length - 6) loadMore();
+                    if (i >= visible.length - 24) loadMore();
                   }}
                 />
               ))}

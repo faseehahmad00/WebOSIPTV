@@ -1,3 +1,5 @@
+import { maskSecrets } from '../api/redact';
+
 const EVENT_NAMES = [
   'loadstart',
   'loadedmetadata',
@@ -45,7 +47,7 @@ const READABLE_HOSTS = ['media.w3.org', 'test-streams.mux.dev', '127.0.0.1', 'lo
  * screen and ends up in photos. The kind of path and the extension stay visible.
  */
 export function sanitizePlaybackUrl(url) {
-  const raw = String(url || '').trim();
+  const raw = maskSecrets(url).trim();
   if (!raw) return '';
   const parts = raw.match(/^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)([^?#]*)(.*)$/i);
   if (!parts) return '***';
@@ -64,9 +66,10 @@ export function sanitizePlaybackUrl(url) {
 /** Error text can quote the stream address or its parameters. */
 export function sanitizeText(value) {
   const text = value && value.message ? value.message : value;
-  return String(text == null ? '' : text)
-    .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)\]]+/gi, (url) => sanitizePlaybackUrl(url))
-    .replace(/\b(username|password)=[^&\s"'<>)\]]*/gi, '$1=***');
+  // With spaces or quotes in a login there is no telling where an address ends: hide the rest
+  return maskSecrets(text)
+    .replace(/[a-z][a-z0-9+.-]*:\/\/.*/gi, (url) => sanitizePlaybackUrl(url))
+    .replace(/\b(username|password)(=|%3D)[^&\n]*/gi, '$1=***');
 }
 
 export function detectUrlKind(url) {

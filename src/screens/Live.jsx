@@ -101,7 +101,7 @@ export default function Live({ client, onBack, onPlay, view }) {
     return () => el.removeEventListener('scroll', onScroll);
   }, [loadMore, loading]);
 
-  function playChannel(stream) {
+  function playChannel(index) {
     const list = streams.map((s) => ({
       type: 'live',
       id: s.stream_id,
@@ -115,11 +115,10 @@ export default function Live({ client, onBack, onPlay, view }) {
         : [client.liveUrl(s.stream_id, 'ts')],
       live: true,
     }));
-    const idx = streams.findIndex((s) => String(s.stream_id) === String(stream.stream_id));
     onPlay({
-      ...list[Math.max(0, idx)],
+      ...list[index],
       channelList: list,
-      channelIndex: Math.max(0, idx),
+      channelIndex: index,
     });
   }
 
@@ -169,15 +168,15 @@ export default function Live({ client, onBack, onPlay, view }) {
             <div className="grid grid-channels" ref={gridRef}>
               {visible.map((s, i) => (
                 <PosterCard
-                  key={s.stream_id}
+                  key={`${s.stream_id}:${i}`}
                   focusKey={`live:${s.stream_id}`}
                   channel
                   title={s.name}
                   subtitle={isFavorite('live', s.stream_id) ? '★ Favorite' : ''}
                   image={s.stream_icon}
-                  onClick={() => playChannel(s)}
+                  onClick={() => playChannel(i)}
                   onFocus={() => {
-                    if (i >= visible.length - 6) loadMore();
+                    if (i >= visible.length - 24) loadMore();
                   }}
                 />
               ))}
