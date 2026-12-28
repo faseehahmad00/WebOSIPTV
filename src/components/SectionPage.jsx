@@ -12,6 +12,7 @@ export default function SectionPage({
   onBack,
   searchable = false,
   gridClassName = '',
+  headerExtra = null,
   renderItem,
 }) {
   return (
@@ -22,6 +23,7 @@ export default function SectionPage({
         onBack={onBack}
         actions={
           <>
+            {headerExtra}
             {searchable ? (
               <input
                 className="input focusable header-search"

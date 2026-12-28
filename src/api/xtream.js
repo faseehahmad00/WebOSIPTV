@@ -162,7 +162,8 @@ async function requestViaLuna(server, username, password, params = {}) {
   const heavy =
     !params.category_id &&
     ['get_live_streams', 'get_vod_streams', 'get_series'].indexOf(params.action) >= 0;
-  const timeoutMs = heavy ? 120000 : 60000;
+  const guide = params.action === 'get_short_epg';
+  const timeoutMs = heavy ? 120000 : guide ? 15000 : 60000;
 
   const payload = {
     base: normalizeServerUrl(server),
@@ -170,8 +171,9 @@ async function requestViaLuna(server, username, password, params = {}) {
     password,
     userAgent: browserUserAgent(),
     timeoutMs,
-    // Whole lists have their own lane in the service, so details and episodes don't wait for them
-    bulk: heavy,
+    // Long lists and the guide have their own lanes in the service, so opening something never
+    // waits for them
+    lane: heavy ? 'bulk' : guide ? 'guide' : 'user',
   };
   if (params.action) payload.action = String(params.action);
   if (Object.keys(extra).length) payload.extra = extra;
@@ -287,6 +289,7 @@ export function createXtreamClient(session) {
 
   return {
     server: base,
+    serverInfo: session.serverInfo,
     username,
     password,
 

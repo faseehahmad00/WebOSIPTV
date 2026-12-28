@@ -1,0 +1,105 @@
+/* In the page header, which must keep its height: the list below may not move */
+.now-next {
+  width: 900px;
+  height: 92px;
+  margin-top: -6px;
+  margin-bottom: -6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-size: 22px;
+  line-height: 30px;
+}
+
+.now-next-name {
+  font-size: 20px;
+  line-height: 28px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-next-row {
+  display: flex;
+  align-items: center;
+}
+
+.now-next-label {
+  width: 70px;
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+.now-next-time {
+  min-width: 140px;
+  margin-right: 16px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.now-next-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-next-later .now-next-title {
+  color: var(--text-muted);
+}
+
+.now-next-none {
+  color: var(--text-muted);
+}
+
+.now-next-track {
+  width: 140px;
+  height: 8px;
+  margin-left: 20px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--tint-track);
+}
+
+.now-next-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* On top of video */
+.now-next-compact {
+  width: 1100px;
+  max-width: 100%;
+  height: auto;
+  margin-top: 0;
+  margin-bottom: 0;
+  font-size: 24px;
+  line-height: 36px;
+  color: var(--on-media);
+  text-shadow: 0 1px 4px var(--media-text-shadow), 0 1px 4px var(--media-text-shadow);
+}
+
+.now-next-compact .now-next-time {
+  min-width: 150px;
+}
+
+.now-next-compact .now-next-none,
+.now-next-compact .now-next-name,
+.now-next-compact .now-next-time,
+.now-next-compact .now-next-later .now-next-title {
+  color: var(--on-media-muted);
+}
+
+.now-next-compact .now-next-track {
+  background: var(--player-track);
+}
+
+.now-next-compact .now-next-fill {
+  background: var(--player-accent);
+}

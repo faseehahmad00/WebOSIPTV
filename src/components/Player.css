@@ -297,6 +297,11 @@
   margin-left: 8px;
 }
 
+.player-guide {
+  min-height: 72px;
+  margin-bottom: 20px;
+}
+
 .player-live-transport {
   justify-content: flex-start;
   padding-bottom: 8px;

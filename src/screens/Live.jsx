@@ -1,9 +1,12 @@
+import { useRef } from 'react';
+import ChannelGuide from '../components/ChannelGuide';
 import { PosterCard } from '../components/PosterCard';
 import SectionPage from '../components/SectionPage';
 import { isFavorite } from '../storage/favorites';
 import useSectionPage from '../catalog/useSectionPage';
 
 export default function Live({ client, onBack, onPlay, view }) {
+  const guideRef = useRef(null);
   const page = useSectionPage('live', {
     label: 'Live TV',
     noun: 'channels',
@@ -35,6 +38,8 @@ export default function Live({ client, onBack, onPlay, view }) {
       page={page}
       onBack={onBack}
       gridClassName="grid-channels"
+      // The key clears it when another category is chosen
+      headerExtra={<ChannelGuide key={page.categoryId} ref={guideRef} client={client} />}
       renderItem={(s, key, i) => (
         <PosterCard
           key={key}
@@ -44,7 +49,10 @@ export default function Live({ client, onBack, onPlay, view }) {
           subtitle={isFavorite('live', s.stream_id) ? '★ Favorite' : ''}
           image={s.stream_icon}
           onClick={() => playChannel(i)}
-          onFocus={() => page.onItemFocus(i)}
+          onFocus={() => {
+            if (guideRef.current) guideRef.current.show(s);
+            page.onItemFocus(i);
+          }}
         />
       )}
     />

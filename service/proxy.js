@@ -3,7 +3,7 @@
  * Plain ES5 for Node 0.12 (webOS 4) through modern Node on newer TVs.
  *
  * Luna API (NextFlix-style):
- *   request { base, username, password, action?, extra?, userAgent, timeoutMs?, bulk? }
+ *   request { base, username, password, action?, extra?, userAgent, timeoutMs?, lane? }
  *   readChunk { requestId, offset }
  *   release { requestId }
  *   ping / keepAlive — start loopback HTTP image proxy
@@ -25,8 +25,8 @@ var SERVICE_ID = 'com.hometv.webosiptv.proxy';
 var INLINE_MAX = 16 * 1024;
 var CHUNK_SIZE = 48 * 1024;
 var MAX_BODY_SIZE = 32 * 1024 * 1024;
-// One request of each kind at a time: a long list being downloaded must not hold up the rest.
-var LANES = ['user', 'bulk'];
+// One request of each kind at a time: a long list or the guide must not hold up what the user opens.
+var LANES = ['user', 'bulk', 'guide'];
 var DEFAULT_UA =
   'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/53.0.2785.34 Safari/537.36';
 var CURL_BIN = '/usr/bin/curl';
@@ -36,8 +36,8 @@ var serverStarted = false;
 var httpServer = null;
 var nextChunkId = 0;
 var chunkStore = Object.create(null);
-var upstreamQueue = { user: [], bulk: [] };
-var upstreamActive = { user: false, bulk: false };
+var upstreamQueue = { user: [], bulk: [], guide: [] };
+var upstreamActive = { user: false, bulk: false, guide: false };
 
 function sanitizeUserAgent(ua) {
   var s = String(ua || DEFAULT_UA).replace(/[\r\n]/g, '').slice(0, 256);
@@ -522,8 +522,8 @@ function pumpUpstreamQueue(lane) {
   });
 }
 
-function upstreamGet(targetUrl, userAgent, timeoutMs, bulk, callback) {
-  var lane = LANES[bulk ? 1 : 0];
+function upstreamGet(targetUrl, userAgent, timeoutMs, wantedLane, callback) {
+  var lane = LANES.indexOf(wantedLane) >= 0 ? wantedLane : 'user';
   upstreamQueue[lane].push({
     targetUrl: targetUrl,
     userAgent: userAgent,
@@ -789,7 +789,7 @@ service.register('request', function (message) {
     return fail(message, error.message || 'Invalid provider request.');
   }
 
-  upstreamGet(target, userAgent, timeoutMs, payload.bulk === true, function (error, result) {
+  upstreamGet(target, userAgent, timeoutMs, payload.lane, function (error, result) {
     if (error) {
       return fail(message, error.message || 'Provider request failed.');
     }
@@ -841,7 +841,7 @@ service.register('fetchJson', function (message) {
   }
   var userAgent = sanitizeUserAgent(message.payload.userAgent);
   var timeoutMs = Math.max(1000, Math.min(Number(message.payload.timeoutMs) || 60000, 180000));
-  upstreamGet(target, userAgent, timeoutMs, false, function (err, result) {
+  upstreamGet(target, userAgent, timeoutMs, 'user', function (err, result) {
     if (err) {
       fail(message, err.message || String(err));
       return;
