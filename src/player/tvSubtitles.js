@@ -9,6 +9,7 @@ const REPLY_TIMEOUT_MS = 5000;
 const ID_CHECK_MS = 200;
 /** A jump in the video can make the TV drop the subtitles, so they are chosen again */
 const AFTER_SEEK_MS = 600;
+const AFTER_REFUSAL_MS = 1500;
 /** The TV may ignore a track that is chosen right after the subtitles are switched on */
 const AFTER_ENABLE_MS = 500;
 
@@ -77,7 +78,8 @@ export function createTvSubtitles({ onFound, onRefused }) {
   /** Counts the choices, so a late answer to an earlier one changes nothing */
   let turn = 0;
 
-  async function apply(index) {
+  /** `again` allows a second try: right after a jump the TV may not be ready yet */
+  async function apply(index, again = false) {
     turn += 1;
     const mine = turn;
     const id = mediaId;
@@ -89,6 +91,10 @@ export function createTvSubtitles({ onFound, onRefused }) {
       await request('selectTrack', { mediaId: id, type: 'text', index });
     } catch (_) {
       if (mine !== turn) return;
+      if (again) {
+        seekTimer = setTimeout(() => apply(index), AFTER_REFUSAL_MS);
+        return;
+      }
       selected = null;
       if (index != null) request('setSubtitleEnable', { mediaId: id, enable: false }).catch(() => {});
       onRefused();
@@ -98,7 +104,7 @@ export function createTvSubtitles({ onFound, onRefused }) {
   function onSeeked() {
     clearTimeout(seekTimer);
     seekTimer = setTimeout(() => {
-      if (selected != null) apply(selected);
+      if (selected != null) apply(selected, true);
     }, AFTER_SEEK_MS);
   }
 
@@ -152,6 +158,7 @@ export function createTvSubtitles({ onFound, onRefused }) {
   }
 
   function select(index) {
+    clearTimeout(seekTimer);
     selected = index;
     apply(index);
   }
