@@ -1,229 +1,222 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { toCategories, toItems } from './lists';
+import { SECTIONS, saveSection } from './store';
 
 const CatalogContext = createContext(null);
 const ONE_HOUR = 60 * 60 * 1000;
 
-const emptySection = () => ({
-  categories: [],
-  allStreams: [],
-  byCategory: {},
-  lastRefresh: null,
-});
+const LABELS = { live: 'Live TV', movies: 'Movies', series: 'Series' };
 
-function asArray(data) {
-  if (!data) return [];
-  if (Array.isArray(data)) return data;
-  if (typeof data === 'object') return Object.values(data);
-  return [];
+const REQUESTS = {
+  live: {
+    categories: (client) => client.getLiveCategories(),
+    items: (client, category) => client.getLiveStreams(category),
+  },
+  movies: {
+    categories: (client) => client.getVodCategories(),
+    items: (client, category) => client.getVodStreams(category),
+  },
+  series: {
+    categories: (client) => client.getSeriesCategories(),
+    items: (client, category) => client.getSeries(category),
+  },
+};
+
+const EMPTY = { categories: [], allStreams: [], lastRefresh: null };
+
+/** Categories first, then the items: the TV's service can't handle two big answers at once. */
+async function downloadSection(client, section) {
+  const { categories, items } = REQUESTS[section];
+  const cats = toCategories(await categories(client));
+  let list = toItems(section, await items(client, ''));
+  // Some panels only answer for one category at a time
+  if (!list.length && cats[0]) list = toItems(section, await items(client, cats[0].category_id));
+  return { categories: cats, allStreams: list, lastRefresh: Date.now() };
 }
 
-export function CatalogProvider({ client, children, enabled }) {
-  const [live, setLive] = useState(emptySection);
-  const [movies, setMovies] = useState(emptySection);
-  const [series, setSeries] = useState(emptySection);
-  const [prefetching, setPrefetching] = useState(false);
-  const [prefetchError, setPrefetchError] = useState('');
+/**
+ * Holds the lists of one account. With a saved catalog the app is ready at once
+ * and the lists are refreshed in the background as soon as the login has been
+ * checked (`online`); without one everything is loaded first.
+ */
+export function CatalogProvider({ client, accountId, saved, online, children }) {
+  const [sections, setSections] = useState(() => ({
+    live: EMPTY,
+    movies: EMPTY,
+    series: EMPTY,
+    ...saved,
+  }));
+  const [prefetching, setPrefetching] = useState(!saved);
   const [prefetchStatus, setPrefetchStatus] = useState('');
-  const [ready, setReady] = useState(false);
-  const [sectionRefreshing, setSectionRefreshing] = useState({
-    live: false,
-    movies: false,
-    series: false,
-  });
-  const stateRef = useRef({ live, movies, series });
-  stateRef.current = { live, movies, series };
+  const [ready, setReady] = useState(!!saved);
+  /** 'user' (shown on the page), 'background' or '' */
+  const [loading, setLoading] = useState({ live: '', movies: '', series: '' });
+  /** Why the last load of a section failed, '' after it worked */
+  const [errors, setErrors] = useState({ live: '', movies: '', series: '' });
 
-  const refreshSection = useCallback(
-    async (section) => {
-      if (!client) return;
-      setSectionRefreshing((s) => ({ ...s, [section]: true }));
-      try {
-        if (section === 'live') {
-          // Sequential on webOS — parallel mega-downloads stall Node 0.12 / Luna.
-          const categories = await client.getLiveCategories();
-          let cats = asArray(categories);
-          let streams = asArray(await client.getLiveStreams(''));
-          if (!streams.length && cats[0]?.category_id != null) {
-            streams = asArray(await client.getLiveStreams(cats[0].category_id));
-          }
-          setLive({
-            categories: cats,
-            allStreams: streams,
-            byCategory: {},
-            lastRefresh: Date.now(),
-          });
-        } else if (section === 'movies') {
-          const categories = await client.getVodCategories();
-          let cats = asArray(categories);
-          let streams = asArray(await client.getVodStreams(''));
-          if (!streams.length && cats[0]?.category_id != null) {
-            streams = asArray(await client.getVodStreams(cats[0].category_id));
-          }
-          setMovies({
-            categories: cats,
-            allStreams: streams,
-            byCategory: {},
-            lastRefresh: Date.now(),
-          });
-        } else if (section === 'series') {
-          const categories = await client.getSeriesCategories();
-          let cats = asArray(categories);
-          let streams = asArray(await client.getSeries(''));
-          if (!streams.length && cats[0]?.category_id != null) {
-            streams = asArray(await client.getSeries(cats[0].category_id));
-          }
-          setSeries({
-            categories: cats,
-            allStreams: streams,
-            byCategory: {},
-            lastRefresh: Date.now(),
-          });
-        }
-      } finally {
-        setSectionRefreshing((s) => ({ ...s, [section]: false }));
-      }
-    },
-    [client]
-  );
-
-  /** Refresh if never loaded, empty, or older than 1 hour */
-  const ensureFresh = useCallback(
-    async (section) => {
-      const bucket = stateRef.current[section];
-      const age = bucket?.lastRefresh ? Date.now() - bucket.lastRefresh : Infinity;
-      const empty = !(bucket?.allStreams && bucket.allStreams.length);
-      if (empty || age >= ONE_HOUR) {
-        await refreshSection(section);
-      }
-    },
-    [refreshSection]
-  );
-
-  const refreshAllSections = useCallback(async () => {
-    const errors = [];
-    const steps = [
-      ['live', 'Loading Live TV…'],
-      ['movies', 'Loading Movies…'],
-      ['series', 'Loading Series…'],
-    ];
-    for (let i = 0; i < steps.length; i++) {
-      const [section, label] = steps[i];
-      setPrefetchStatus(label);
-      try {
-        await refreshSection(section);
-      } catch (e) {
-        errors.push(`${section}: ${e.message || 'failed'}`);
-      }
-    }
-    setPrefetchStatus('');
-    if (errors.length) {
-      setPrefetchError(errors.join(' · '));
-    }
-  }, [refreshSection]);
-
-  const refreshAll = useCallback(async () => {
-    if (!client) return;
-    setPrefetching(true);
-    setPrefetchError('');
-    try {
-      await refreshAllSections();
-      setReady(true);
-    } catch (e) {
-      setPrefetchError(e.message || 'Failed to refresh catalog');
-      setReady(true);
-    } finally {
-      setPrefetching(false);
-      setPrefetchStatus('');
-    }
-  }, [client, refreshAllSections]);
+  const sectionsRef = useRef(sections);
+  sectionsRef.current = sections;
+  const aliveRef = useRef(true);
+  /** One download at a time, those the user waits for first */
+  const jobsRef = useRef([]);
+  const pausedRef = useRef(false);
 
   useEffect(() => {
-    if (!enabled || !client) {
-      setReady(false);
-      return undefined;
-    }
-    let cancelled = false;
-    (async () => {
-      setPrefetching(true);
-      setPrefetchError('');
-      try {
-        await refreshAllSections();
-      } catch (e) {
-        if (!cancelled) setPrefetchError(e.message || 'Failed to load catalog');
-      } finally {
-        if (!cancelled) {
-          setPrefetching(false);
-          setPrefetchStatus('');
-          setReady(true);
-        }
-      }
-    })();
+    aliveRef.current = true;
     return () => {
-      cancelled = true;
+      aliveRef.current = false;
     };
-  }, [client, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
-  const loadCategory = useCallback(
-    async (section, categoryId) => {
-      if (!client) return [];
-      const key = categoryId === '' || categoryId == null ? '' : String(categoryId);
-      const bucket =
-        section === 'live'
-          ? stateRef.current.live
-          : section === 'movies'
-            ? stateRef.current.movies
-            : stateRef.current.series;
+  const runNext = useCallback(async () => {
+    const jobs = jobsRef.current;
+    if (!aliveRef.current || jobs.some((j) => j.running)) return;
+    const job = jobs.find((j) => j.byUser) || (pausedRef.current ? null : jobs[0]);
+    if (!job) return;
 
-      if (key === '') {
-        return bucket.allStreams || [];
+    const { section } = job;
+    job.running = true;
+    setLoading((s) => ({ ...s, [section]: job.byUser ? 'user' : 'background' }));
+    let failure = null;
+    try {
+      const lists = await downloadSection(client, section);
+      if (!aliveRef.current) return;
+      if (!job.byUser && !lists.allStreams.length && sectionsRef.current[section].allStreams.length) {
+        throw new Error('the provider sent an empty list');
       }
-      if (bucket.byCategory && bucket.byCategory[key]) {
-        return bucket.byCategory[key];
+      // Pages take a new list on their own only if the user asked for it
+      setSections((s) => ({ ...s, [section]: { ...lists, byUser: job.byUser } }));
+      saveSection(accountId, section, lists, [client.password]);
+    } catch (e) {
+      failure = e;
+    }
+    if (!aliveRef.current) return;
+    jobsRef.current = jobsRef.current.filter((j) => j !== job);
+    setErrors((s) => ({ ...s, [section]: failure ? failure.message || 'failed' : '' }));
+    setLoading((s) => ({ ...s, [section]: '' }));
+    if (failure) job.reject(failure);
+    else job.resolve();
+    runNext();
+  }, [client, accountId]);
+
+  const load = useCallback(
+    (section, byUser) => {
+      let job = jobsRef.current.find((j) => j.section === section);
+      if (!job) {
+        job = { section, byUser: false, running: false };
+        job.promise = new Promise((resolve, reject) => {
+          job.resolve = resolve;
+          job.reject = reject;
+        });
+        // Not every caller waits for the result; the reason is kept in `errors`
+        job.promise.catch(() => {});
+        jobsRef.current.push(job);
       }
-
-      let list = [];
-      if (section === 'live') list = asArray(await client.getLiveStreams(key));
-      else if (section === 'movies') list = asArray(await client.getVodStreams(key));
-      else list = asArray(await client.getSeries(key));
-
-      const setter = section === 'live' ? setLive : section === 'movies' ? setMovies : setSeries;
-      setter((prev) => ({
-        ...prev,
-        byCategory: { ...prev.byCategory, [key]: list },
-      }));
-      return list;
+      if (byUser && !job.byUser) {
+        job.byUser = true;
+        setLoading((s) => ({ ...s, [section]: 'user' }));
+      }
+      runNext();
+      return job.promise;
     },
+    [runNext]
+  );
+
+  /** The user asked for it or is waiting for it */
+  const refreshSection = useCallback((section) => load(section, true), [load]);
+
+  /** For pages being opened: loads a missing list, and an old one in the background. */
+  const ensureFresh = useCallback(
+    (section) => {
+      const { allStreams, lastRefresh } = sectionsRef.current[section];
+      if (!allStreams.length) return load(section, true);
+      if (Date.now() - (lastRefresh || 0) >= ONE_HOUR) load(section, false);
+      return Promise.resolve();
+    },
+    [load]
+  );
+
+  /** Background downloads wait while something plays */
+  const setPaused = useCallback(
+    (paused) => {
+      pausedRef.current = paused;
+      if (!paused) runNext();
+    },
+    [runNext]
+  );
+
+  const loadAll = useCallback(async () => {
+    setPrefetching(true);
+    for (let i = 0; i < SECTIONS.length; i++) {
+      setPrefetchStatus(`Loading ${LABELS[SECTIONS[i]]}…`);
+      try {
+        await load(SECTIONS[i], true);
+      } catch (_) {
+        /* the page says why, and offers Refresh */
+      }
+      if (!aliveRef.current) return;
+    }
+    setPrefetchStatus('');
+    setPrefetching(false);
+    setReady(true);
+  }, [load]);
+
+  useEffect(() => {
+    if (saved || !online) return;
+    loadAll();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!saved || !online) return;
+    // Missing lists first
+    SECTIONS.slice()
+      .sort(
+        (a, b) =>
+          Number(!!sectionsRef.current[a].allStreams.length) -
+          Number(!!sectionsRef.current[b].allStreams.length)
+      )
+      .forEach((section) => load(section, false));
+  }, [online]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Items of a category the full list has nothing of; some panels only list them separately. */
+  const loadCategory = useCallback(
+    async (section, categoryId) =>
+      toItems(section, await REQUESTS[section].items(client, categoryId)),
     [client]
   );
 
   const value = useMemo(
     () => ({
-      live,
-      movies,
-      series,
+      ...sections,
       prefetching,
-      prefetchError,
       prefetchStatus,
       ready,
-      sectionRefreshing,
-      refreshAll,
+      loading,
+      errors,
       refreshSection,
       ensureFresh,
       loadCategory,
+      setPaused,
     }),
     [
-      live,
-      movies,
-      series,
+      sections,
       prefetching,
-      prefetchError,
       prefetchStatus,
       ready,
-      sectionRefreshing,
-      refreshAll,
+      loading,
+      errors,
       refreshSection,
       ensureFresh,
       loadCategory,
+      setPaused,
     ]
   );
 
@@ -238,10 +231,14 @@ export function useCatalog() {
   return ctx;
 }
 
+/** Time of day, with the date unless it was today */
 export function formatRefreshTime(ts) {
-  if (!ts) return 'Never';
+  if (!ts) return 'never';
   try {
-    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const date = new Date(ts);
+    const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (date.toDateString() === new Date().toDateString()) return time;
+    return `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
   } catch {
     return '—';
   }

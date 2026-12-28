@@ -3,6 +3,21 @@ import { resetCheckpointCache } from './checkpoints';
 
 const SESSION_KEY = storageKey('session');
 
+/**
+ * Name under which this account's lists are kept. A one-way number made from
+ * server and username, so neither can be read from it.
+ */
+export function accountIdOf(session) {
+  const source = `${session.server}\n${session.username}`;
+  let a = 5381;
+  let b = 52711;
+  for (let i = 0; i < source.length; i++) {
+    a = (a * 33) ^ source.charCodeAt(i);
+    b = (b * 33) ^ source.charCodeAt(i);
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+
 export function normalizeServerUrl(url) {
   let u = (url || '').trim();
   if (!u) return '';

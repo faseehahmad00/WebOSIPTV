@@ -1,9 +1,4 @@
-export function CategoryList({ categories, activeId, onSelect, counts = {}, allCount }) {
-  const total =
-    typeof allCount === 'number'
-      ? allCount
-      : Object.values(counts).reduce((n, v) => n + (Number(v) || 0), 0);
-
+export function CategoryList({ categories, activeId, onSelect, counts, allCount }) {
   return (
     <div className="sidebar">
       <button
@@ -13,9 +8,9 @@ export function CategoryList({ categories, activeId, onSelect, counts = {}, allC
         onClick={() => onSelect('')}
       >
         <span className="sidebar-item-label">All</span>
-        <span className="sidebar-item-count">{total}</span>
+        <span className="sidebar-item-count">{allCount}</span>
       </button>
-      {(categories || []).map((c) => {
+      {categories.map((c) => {
         const id = String(c.category_id);
         const count = counts[id] != null ? counts[id] : '—';
         return (
@@ -33,16 +28,4 @@ export function CategoryList({ categories, activeId, onSelect, counts = {}, allC
       })}
     </div>
   );
-}
-
-/** Build category_id → count from an item list */
-export function countByCategory(items) {
-  const map = {};
-  (items || []).forEach((item) => {
-    const id = item?.category_id;
-    if (id == null || id === '') return;
-    const key = String(id);
-    map[key] = (map[key] || 0) + 1;
-  });
-  return map;
 }

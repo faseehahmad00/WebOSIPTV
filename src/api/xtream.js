@@ -160,9 +160,8 @@ async function requestViaLuna(server, username, password, params = {}) {
 
   // Catalog dumps are large — give the TV service / curl more time.
   const heavy =
-    params.action === 'get_live_streams' ||
-    params.action === 'get_vod_streams' ||
-    params.action === 'get_series';
+    !params.category_id &&
+    ['get_live_streams', 'get_vod_streams', 'get_series'].indexOf(params.action) >= 0;
   const timeoutMs = heavy ? 120000 : 60000;
 
   const payload = {
@@ -171,6 +170,8 @@ async function requestViaLuna(server, username, password, params = {}) {
     password,
     userAgent: browserUserAgent(),
     timeoutMs,
+    // Whole lists have their own lane in the service, so details and episodes don't wait for them
+    bulk: heavy,
   };
   if (params.action) payload.action = String(params.action);
   if (Object.keys(extra).length) payload.extra = extra;

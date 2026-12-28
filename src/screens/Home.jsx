@@ -1,9 +1,23 @@
 import { useEffect } from 'react';
 import { focusSelector } from '../navigation/focus';
 import { IconButton } from '../components/Icons';
+import { formatRefreshTime, useCatalog } from '../catalog/CatalogContext';
+import { SECTIONS } from '../catalog/store';
 import './Home.css';
 
-export default function Home({ session, onNavigate }) {
+/** How current the lists are; nothing while all is well */
+function listStatus(catalog, reachable) {
+  const times = SECTIONS.map((s) => catalog[s].lastRefresh).filter(Boolean);
+  const age = times.length ? ` · Lists from ${formatRefreshTime(Math.min(...times))}` : '';
+  if (!reachable) return `Can’t reach your provider${age}`;
+  if (SECTIONS.some((s) => catalog.loading[s])) return `Updating lists…${age}`;
+  if (SECTIONS.some((s) => catalog.errors[s])) return `Could not update all lists${age}`;
+  return '';
+}
+
+export default function Home({ session, reachable, onNavigate }) {
+  const status = listStatus(useCatalog(), reachable);
+
   useEffect(() => {
     setTimeout(() => focusSelector('[data-home-live="true"]'), 40);
   }, []);
@@ -22,6 +36,7 @@ export default function Home({ session, onNavigate }) {
             {session.username ? ` · ${session.username}` : ''}
             {expiry ? ` · Expires ${expiry}` : ''}
           </div>
+          <div className="home-status">{status}</div>
         </div>
         <div className="home-top-actions">
           <IconButton icon="search" label="Search" size={30} focusKey="home:search" onClick={() => onNavigate('search')} />

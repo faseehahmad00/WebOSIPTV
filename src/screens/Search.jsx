@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PosterCard } from '../components/PosterCard';
 import { toast } from '../components/Toast';
 import { focusFirst } from '../navigation/focus';
 import { getCheckpoint } from '../storage/checkpoints';
 import ScreenHeader from '../components/ScreenHeader';
+import { useCatalog } from '../catalog/CatalogContext';
+import { searchLists } from '../catalog/search';
+import { uniqueKeys } from '../catalog/lists';
 
 import { storageKey, removeStorageKey } from '../storage/keys';
 import './Search.css';
@@ -11,6 +14,8 @@ import './Search.css';
 const RECENT_KEY = storageKey('search_recent');
 /** Only commit a recent entry after typing has fully stopped */
 const RECENT_COMMIT_MS = 1400;
+const MAX_RESULTS = 24;
+const NO_RESULTS = { live: [], movies: [], series: [] };
 
 function getRecent() {
   try {
@@ -42,11 +47,15 @@ function clearRecent() {
 export default function Search({ client, onBack, onPlay, onOpenSeries, view }) {
   const [query, setQuery] = useState(view.query || '');
   const [debounced, setDebounced] = useState(query);
-  const [live, setLive] = useState([]);
-  const [movies, setMovies] = useState([]);
-  const [series, setSeries] = useState([]);
+  const catalog = useCatalog();
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
+  const [results, setResults] = useState(NO_RESULTS);
+  /** The text `results` belong to */
+  const [searched, setSearched] = useState('');
+  /** Lists that could not be loaded at startup are loaded here */
   const [loading, setLoading] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [loadedTick, setLoadedTick] = useState(0);
   const [recent, setRecent] = useState(getRecent);
   const recentTimer = useRef(null);
   const lastCommitted = useRef('');
@@ -85,44 +94,54 @@ export default function Search({ client, onBack, onPlay, onOpenSeries, view }) {
   }, [query]);
 
   useEffect(() => {
+    const missing = ['live', 'movies', 'series'].filter(
+      (section) => !catalogRef.current[section].allStreams.length
+    );
+    if (!missing.length) return undefined;
     let cancelled = false;
-    (async () => {
-      setLoading(true);
-      try {
-        const [l, m, s] = await Promise.all([
-          client.getLiveStreams(''),
-          client.getVodStreams(''),
-          client.getSeries(''),
-        ]);
-        if (cancelled) return;
-        setLive(Array.isArray(l) ? l : []);
-        setMovies(Array.isArray(m) ? m : []);
-        setSeries(Array.isArray(s) ? s : []);
-        setLoaded(true);
-      } catch (e) {
-        toast(e.message || 'Search index failed', 'error');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
+    let problem = null;
+    setLoading(true);
+    Promise.all(
+      missing.map((section) =>
+        catalogRef.current.ensureFresh(section).catch((e) => {
+          problem = e;
+        })
+      )
+    ).then(() => {
+      if (cancelled) return;
+      if (problem) toast(`Not everything can be searched: ${problem.message || 'failed'}`, 'error');
+      setLoading(false);
+      setLoadedTick((n) => n + 1);
+    });
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, []);
 
-  const results = useMemo(() => {
-    if (!debounced || debounced.length < 2) {
-      return { live: [], movies: [], series: [] };
+  // Only a new text searches again: a background refresh must not move the results
+  useEffect(() => {
+    if (debounced.length < 2) {
+      setResults(NO_RESULTS);
+      setSearched('');
+      return undefined;
     }
-    const q = debounced.toLowerCase();
-    const filterName = (arr) =>
-      (arr || []).filter((x) => (x.name || '').toLowerCase().includes(q)).slice(0, 24);
-    return {
-      live: filterName(live),
-      movies: filterName(movies),
-      series: filterName(series),
-    };
-  }, [debounced, live, movies, series]);
+    const { live, movies, series } = catalogRef.current;
+    return searchLists(
+      [live.allStreams, movies.allStreams, series.allStreams],
+      debounced,
+      MAX_RESULTS,
+      (found) => {
+        setResults({ live: found[0], movies: found[1], series: found[2] });
+        setSearched(debounced);
+      }
+    );
+  }, [debounced, loadedTick]);
+
+  const keys = {
+    live: uniqueKeys(results.live, 'stream_id'),
+    movies: uniqueKeys(results.movies, 'stream_id'),
+    series: uniqueKeys(results.series, 'series_id'),
+  };
 
   const hasResults =
     results.live.length || results.movies.length || results.series.length;
@@ -154,7 +173,7 @@ export default function Search({ client, onBack, onPlay, onOpenSeries, view }) {
       </div>
 
       <div className="search-results">
-      {loading && !loaded ? <div className="loading">Building search index…</div> : null}
+      {loading ? <div className="loading">Loading lists…</div> : null}
 
       {!query.trim() && recent.length ? (
         <section className="search-section">
@@ -190,7 +209,7 @@ export default function Search({ client, onBack, onPlay, onOpenSeries, view }) {
         </section>
       ) : null}
 
-      {debounced.length >= 2 && !hasResults && loaded ? (
+      {searched && searched === debounced && !hasResults && !loading ? (
         <div className="empty">No results for “{debounced}”</div>
       ) : null}
 
@@ -198,9 +217,9 @@ export default function Search({ client, onBack, onPlay, onOpenSeries, view }) {
         <section className="search-section">
           <h2 className="section-title">Live</h2>
           <div className="row-scroll">
-            {results.live.map((s) => (
+            {results.live.map((s, i) => (
               <PosterCard
-                key={`l-${s.stream_id}`}
+                key={keys.live[i]}
                 focusKey={`live:${s.stream_id}`}
                 channel
                 title={s.name}
@@ -229,12 +248,12 @@ export default function Search({ client, onBack, onPlay, onOpenSeries, view }) {
         <section className="search-section">
           <h2 className="section-title">Movies</h2>
           <div className="row-scroll">
-            {results.movies.map((s) => (
+            {results.movies.map((s, i) => (
               <PosterCard
-                key={`m-${s.stream_id}`}
+                key={keys.movies[i]}
                 focusKey={`movie:${s.stream_id}`}
                 title={s.name}
-                image={s.stream_icon || s.cover}
+                image={s.stream_icon}
                 onClick={() => {
                   commitRecentNow(debounced);
                   const ext = s.container_extension || 'mp4';
@@ -243,7 +262,7 @@ export default function Search({ client, onBack, onPlay, onOpenSeries, view }) {
                     type: 'movie',
                     id: s.stream_id,
                     title: s.name,
-                    poster: s.stream_icon || s.cover,
+                    poster: s.stream_icon,
                     url: client.movieUrl(s.stream_id, ext),
                     urlList: client.movieUrlCandidates
                       ? client.movieUrlCandidates(s.stream_id, ext)
@@ -263,9 +282,9 @@ export default function Search({ client, onBack, onPlay, onOpenSeries, view }) {
         <section className="search-section">
           <h2 className="section-title">Series</h2>
           <div className="row-scroll">
-            {results.series.map((s) => (
+            {results.series.map((s, i) => (
               <PosterCard
-                key={`s-${s.series_id}`}
+                key={keys.series[i]}
                 focusKey={`series:${s.series_id}`}
                 title={s.name}
                 image={s.cover}

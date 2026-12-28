@@ -18,9 +18,10 @@ import ContinueWatching from './screens/ContinueWatching';
 import ConnectionError from './screens/ConnectionError';
 import Themes from './screens/Themes';
 import { AUTH_REJECTED, authenticate, createXtreamClient, ensureWebOSProxy } from './api/xtream';
-import { getSession, isSessionUnreadable } from './storage/session';
+import { accountIdOf, getSession, isSessionUnreadable } from './storage/session';
 import { bindRemoteKeys, focusSelector, rememberFocus, returnFocus, KEY } from './navigation/focus';
 import { CatalogProvider, useCatalog } from './catalog/CatalogContext';
+import { readCatalog, removeCatalog } from './catalog/store';
 import { registerWatching } from './storage/checkpoints';
 
 const COLOR_KEY_SCREENS = {
@@ -49,7 +50,19 @@ function exitApp() {
   }
 }
 
-function AuthedApp({ session, client, onLogout, onSessionChange }) {
+/**
+ * `reachable` is false while the provider can't be reached. `refusal` is set when
+ * it refused the saved login after the app had already opened.
+ */
+function AuthedApp({
+  session,
+  client,
+  reachable,
+  refusal,
+  onRefused,
+  onLogout,
+  onSessionChange,
+}) {
   const catalog = useCatalog();
   const [screen, setScreen] = useState('home');
   const [seriesItem, setSeriesItem] = useState(null);
@@ -82,6 +95,17 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
   const playbackFocusRef = useRef(null);
   const exitConfirmRef = useRef(exitConfirm);
   exitConfirmRef.current = exitConfirm;
+
+  const playing = !!playerItem;
+  const { setPaused } = catalog;
+  useEffect(() => {
+    setPaused(playing);
+  }, [setPaused, playing]);
+
+  // Not while watching, answering a question or already changing the login
+  useEffect(() => {
+    if (refusal && !playing && !exitConfirm && screen !== 'editLogin') onRefused();
+  }, [refusal, playing, exitConfirm, screen, onRefused]);
 
   const applySnapshot = useCallback((snap) => {
     setScreen(snap.screen || 'home');
@@ -222,24 +246,8 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
       <>
         <Loader
           fullScreen
-          message={
-            catalog.prefetchError
-              ? `Catalog warning: ${catalog.prefetchError}`
-              : catalog.prefetchStatus || 'Updating Live TV, Movies & Series…'
-          }
+          message={catalog.prefetchStatus || 'Updating Live TV, Movies & Series…'}
         />
-        {catalog.prefetchError ? (
-          <div className="loader-action">
-            <button
-              type="button"
-              className="btn primary focusable"
-              data-focusable="true"
-              onClick={() => catalog.refreshAll()}
-            >
-              Retry
-            </button>
-          </div>
-        ) : null}
         {exitConfirm ? <ExitConfirm onCancel={cancelExit} onConfirm={exitApp} /> : null}
       </>
     );
@@ -248,7 +256,7 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
   return (
     <>
       {screen === 'home' ? (
-        <Home session={session} onNavigate={(s) => navigateTo(s)} />
+        <Home session={session} reachable={reachable} onNavigate={(s) => navigateTo(s)} />
       ) : null}
 
       {screen === 'live' ? (
@@ -439,6 +447,8 @@ function AuthedApp({ session, client, onLogout, onSessionChange }) {
 const STARTUP_RETRY_DELAYS_MS = [1500, 3000, 6000];
 /** Move on to the next check after this long; a late answer still counts. */
 const STARTUP_ATTEMPT_MS = 20000;
+/** Later checks when the app opened with its saved lists; the last wait repeats */
+const BACKGROUND_RETRY_DELAYS_MS = STARTUP_RETRY_DELAYS_MS.concat(30000, 60000, 300000);
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -452,6 +462,10 @@ export default function App() {
   const [refusal, setRefusal] = useState('');
   const [session, setSession] = useState(null);
   const [exitConfirm, setExitConfirm] = useState(false);
+  /** Lists saved on the TV for this account, or null: then they are loaded first */
+  const [savedCatalog, setSavedCatalog] = useState(null);
+  /** The login check while the app is already open: 'checking' | 'online' | 'offline' */
+  const [connection, setConnection] = useState('checking');
   /** Changes whenever a startup check is replaced, so its late results are ignored */
   const checkRef = useRef(0);
 
@@ -460,11 +474,17 @@ export default function App() {
   const [loginId, setLoginId] = useState(0);
   const sessionRef = useRef(null);
   sessionRef.current = session;
+  /** Account whose lists are stored on the TV */
+  const accountIdRef = useRef('');
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const client = useMemo(() => (session ? createXtreamClient(session) : null), [loginId, !session]);
 
-  const checkSavedLogin = useCallback(async () => {
+  /**
+   * Checks the saved login. With saved lists the app opens first and the check
+   * runs behind it, unless the user chose Retry and is waiting for the answer.
+   */
+  const checkSavedLogin = useCallback(async ({ retry = false } = {}) => {
     const check = ++checkRef.current;
     const isCurrent = () => checkRef.current === check;
 
@@ -475,7 +495,18 @@ export default function App() {
     }
     setStartupMessage('Starting HomeTV…');
     setRefusal('');
+    setConnection('checking');
     setPhase('starting');
+
+    accountIdRef.current = accountIdOf(saved);
+    const catalog = await readCatalog(accountIdRef.current);
+    if (!isCurrent()) return;
+    const opened = !!catalog && !retry;
+    setSavedCatalog(catalog);
+    if (opened) {
+      setSession(saved);
+      setPhase('ready');
+    }
 
     const attempt = () =>
       authenticate(saved.server, saved.username, saved.password).then(
@@ -487,6 +518,7 @@ export default function App() {
             userInfo: data.user_info || saved.userInfo,
             serverInfo: data.server_info || saved.serverInfo,
           });
+          setConnection('online');
           setPhase('ready');
         },
         (err) => {
@@ -494,19 +526,26 @@ export default function App() {
           if (!isCurrent() || !err || err.code !== AUTH_REJECTED) return;
           checkRef.current++;
           setRefusal(err.message);
-          setPhase('failed');
+          if (!opened) setPhase('failed');
         }
       );
 
-    for (let i = 0; i <= STARTUP_RETRY_DELAYS_MS.length; i++) {
+    const delays = opened ? BACKGROUND_RETRY_DELAYS_MS : STARTUP_RETRY_DELAYS_MS;
+    for (let i = 0; opened || i <= delays.length; i++) {
       if (i > 0) {
         setStartupMessage('Waiting for your provider…');
-        await wait(STARTUP_RETRY_DELAYS_MS[i - 1]);
+        await wait(delays[Math.min(i, delays.length) - 1]);
         if (!isCurrent()) return;
       }
       await Promise.race([attempt(), wait(STARTUP_ATTEMPT_MS)]);
       if (!isCurrent()) return;
+      if (i >= STARTUP_RETRY_DELAYS_MS.length) setConnection('offline');
     }
+    setPhase('failed');
+  }, []);
+
+  const showRefusal = useCallback(() => {
+    setSession(null);
     setPhase('failed');
   }, []);
 
@@ -536,15 +575,24 @@ export default function App() {
     returnFocus(exitFocusRef.current);
   }, []);
 
-  /** Returns whether the catalog is loaded again. */
+  /** The provider has just accepted this login. Returns whether the catalog is loaded again. */
   const startSession = useCallback((next) => {
     const prev = sessionRef.current;
+    const oldId = accountIdRef.current;
+    accountIdRef.current = accountIdOf(next);
+    if (oldId && oldId !== accountIdRef.current) removeCatalog(oldId);
+    checkRef.current++;
+    setRefusal('');
+    setConnection('online');
     const sameLogin =
       !!prev &&
       prev.server === next.server &&
       prev.username === next.username &&
       prev.password === next.password;
-    if (!sameLogin) setLoginId((id) => id + 1);
+    if (!sameLogin) {
+      setLoginId((id) => id + 1);
+      setSavedCatalog(null);
+    }
     setSession(next);
     setPhase('ready');
     return !sameLogin;
@@ -553,12 +601,24 @@ export default function App() {
   let content;
   if (phase === 'ready' && session && client) {
     content = (
-      <CatalogProvider key={loginId} client={client} enabled>
+      <CatalogProvider
+        key={loginId}
+        client={client}
+        accountId={accountIdOf(session)}
+        saved={savedCatalog}
+        online={connection === 'online'}
+      >
         <AuthedApp
           session={session}
           client={client}
+          reachable={connection !== 'offline'}
+          refusal={refusal}
+          onRefused={showRefusal}
           onSessionChange={startSession}
           onLogout={() => {
+            checkRef.current++;
+            removeCatalog(accountIdRef.current);
+            accountIdRef.current = '';
             setSession(null);
             setPhase('login');
           }}
@@ -571,7 +631,7 @@ export default function App() {
     content = (
       <ConnectionError
         refusal={refusal}
-        onRetry={checkSavedLogin}
+        onRetry={() => checkSavedLogin({ retry: true })}
         onEditLogin={() => {
           checkRef.current++;
           setPhase('editLogin');
