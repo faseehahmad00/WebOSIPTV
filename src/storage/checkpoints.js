@@ -1,16 +1,20 @@
-import { storageKey } from './keys';
+import { playlistKey } from './session';
 import { markWatched } from './watched';
 
-const KEY = storageKey('checkpoints');
+const NAME = 'checkpoints';
 const MAX_ITEMS = 40;
 
 /** In-memory mirror — Continue Watching works even if localStorage flakes on TV */
 let memoryCache = null;
+/** Storage key the mirror belongs to: another playlist has another one */
+let cachedKey = '';
 
 function readStore() {
-  if (memoryCache) return memoryCache;
+  const key = playlistKey(NAME);
+  if (memoryCache && cachedKey === key) return memoryCache;
+  cachedKey = key;
   try {
-    memoryCache = JSON.parse(localStorage.getItem(KEY) || '{}') || {};
+    memoryCache = JSON.parse(localStorage.getItem(key) || '{}') || {};
   } catch {
     memoryCache = {};
   }
@@ -19,8 +23,9 @@ function readStore() {
 
 function writeStore(all) {
   memoryCache = all;
+  cachedKey = playlistKey(NAME);
   try {
-    localStorage.setItem(KEY, JSON.stringify(all));
+    localStorage.setItem(cachedKey, JSON.stringify(all));
   } catch {
     /* keep memory even if disk write fails */
   }

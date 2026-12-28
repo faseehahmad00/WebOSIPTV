@@ -4,9 +4,17 @@ import './Login.css';
 
 /**
  * Startup could not sign in: the provider refused the login (`refusal` says why) or
- * could not be reached. The saved login is still there.
+ * could not be reached. The saved login is still there. `others` are the other playlists.
  */
-export default function ConnectionError({ refusal, onRetry, onEditLogin, onRequestExit }) {
+export default function ConnectionError({
+  refusal,
+  name,
+  others,
+  onUse,
+  onRetry,
+  onEditLogin,
+  onRequestExit,
+}) {
   useEffect(() => {
     const t = setTimeout(() => focusFirst(), 40);
     return () => clearTimeout(t);
@@ -28,6 +36,7 @@ export default function ConnectionError({ refusal, onRetry, onEditLogin, onReque
             ? 'Your login is still saved on this TV. Try again, or edit it if your provider’s details changed.'
             : 'Your login is still saved. Check that the TV is online, then try again. If your provider’s details changed, edit the login.'}
         </p>
+        {others.length ? <p className="subtitle">Playlist: {name}</p> : null}
         <div className="login-actions">
           <button
             type="button"
@@ -46,6 +55,17 @@ export default function ConnectionError({ refusal, onRetry, onEditLogin, onReque
             Edit login
           </button>
         </div>
+        {others.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className="btn focusable login-other"
+            data-focusable="true"
+            onClick={() => onUse(p.id)}
+          >
+            Use {p.playlistName}
+          </button>
+        ))}
       </div>
     </div>
   );

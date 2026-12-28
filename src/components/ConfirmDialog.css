@@ -1,4 +1,4 @@
-.exit-overlay {
+.confirm-overlay {
   position: fixed;
   top: 0;
   right: 0;
@@ -11,7 +11,7 @@
   justify-content: center;
 }
 
-.exit-card {
+.confirm-card {
   width: 720px;
   padding: 48px 56px;
   border-radius: 18px;
@@ -20,27 +20,27 @@
   text-align: center;
 }
 
-.exit-card h2 {
+.confirm-card h2 {
   font-size: 42px;
   margin-bottom: 16px;
 }
 
-.exit-card p {
+.confirm-card p {
   font-size: 26px;
   color: var(--text-muted);
   margin-bottom: 36px;
 }
 
-.exit-actions {
+.confirm-actions {
   display: flex;
   justify-content: center;
 }
 
-.exit-actions .btn {
+.confirm-actions .btn {
   min-width: 200px;
   margin-right: 24px;
 }
 
-.exit-actions .btn:last-child {
+.confirm-actions .btn:last-child {
   margin-right: 0;
 }

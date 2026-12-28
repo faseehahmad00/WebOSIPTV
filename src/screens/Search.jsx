@@ -8,10 +8,10 @@ import { useCatalog } from '../catalog/CatalogContext';
 import { searchLists } from '../catalog/search';
 import { uniqueKeys } from '../catalog/lists';
 
-import { storageKey, removeStorageKey } from '../storage/keys';
+import { playlistKey } from '../storage/session';
 import './Search.css';
 
-const RECENT_KEY = storageKey('search_recent');
+const RECENT = 'search_recent';
 /** Only commit a recent entry after typing has fully stopped */
 const RECENT_COMMIT_MS = 1400;
 const MAX_RESULTS = 24;
@@ -19,7 +19,7 @@ const NO_RESULTS = { live: [], movies: [], series: [] };
 
 function getRecent() {
   try {
-    return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    return JSON.parse(localStorage.getItem(playlistKey(RECENT)) || '[]');
   } catch {
     return [];
   }
@@ -37,11 +37,15 @@ function pushRecent(q) {
     return true;
   });
   list.unshift(normalized);
-  localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 10)));
+  localStorage.setItem(playlistKey(RECENT), JSON.stringify(list.slice(0, 10)));
 }
 
 function clearRecent() {
-  removeStorageKey('search_recent');
+  try {
+    localStorage.removeItem(playlistKey(RECENT));
+  } catch {
+    /* ignore */
+  }
 }
 
 export default function Search({ client, onBack, onPlay, onOpenSeries, view }) {

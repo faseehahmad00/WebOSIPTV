@@ -17,3 +17,35 @@
 .settings-body .button-row .btn {
   min-width: 280px;
 }
+
+.settings-playlist {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 900px;
+  margin-bottom: 12px;
+  text-align: left;
+}
+
+.settings-playlist.active {
+  border-color: var(--accent);
+}
+
+.settings-playlist-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-playlist-state {
+  flex-shrink: 0;
+  margin-left: 24px;
+  color: var(--text-muted);
+  font-size: 22px;
+}
+
+.settings-playlist.active .settings-playlist-state {
+  color: var(--accent);
+}

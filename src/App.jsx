@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { ToastHost } from './components/Toast';
+import { ToastHost, toast } from './components/Toast';
 import Loader from './components/Loader';
 import Player from './components/Player';
 import ExitConfirm from './components/ExitConfirm';
@@ -18,11 +18,19 @@ import ContinueWatching from './screens/ContinueWatching';
 import ConnectionError from './screens/ConnectionError';
 import Themes from './screens/Themes';
 import { AUTH_REJECTED, authenticate, createXtreamClient, ensureWebOSProxy } from './api/xtream';
-import { accountIdOf, getSession, isSessionUnreadable } from './storage/session';
+import {
+  catalogIdOf,
+  getPlaylists,
+  getSession,
+  isSessionUnreadable,
+  preparePlaylists,
+  removePlaylist,
+  setActivePlaylist,
+} from './storage/session';
 import { bindRemoteKeys, focusSelector, rememberFocus, returnFocus, KEY } from './navigation/focus';
 import { CatalogProvider, useCatalog } from './catalog/CatalogContext';
 import { readCatalog, removeCatalog } from './catalog/store';
-import { registerWatching } from './storage/checkpoints';
+import { registerWatching, resetCheckpointCache } from './storage/checkpoints';
 
 const COLOR_KEY_SCREENS = {
   [KEY.RED]: 'live',
@@ -61,6 +69,7 @@ function AuthedApp({
   refusal,
   onRefused,
   onLogout,
+  onSwitchPlaylist,
   onSessionChange,
 }) {
   const catalog = useCatalog();
@@ -104,7 +113,9 @@ function AuthedApp({
 
   // Not while watching, answering a question or already changing the login
   useEffect(() => {
-    if (refusal && !playing && !exitConfirm && screen !== 'editLogin') onRefused();
+    if (refusal && !playing && !exitConfirm && screen !== 'editLogin' && screen !== 'addLogin') {
+      onRefused();
+    }
   }, [refusal, playing, exitConfirm, screen, onRefused]);
 
   const applySnapshot = useCallback((snap) => {
@@ -398,6 +409,8 @@ function AuthedApp({
           onLogout={onLogout}
           onPlaybackTest={() => navigateTo('playbackTest')}
           onEditLogin={() => navigateTo('editLogin')}
+          onAddPlaylist={() => navigateTo('addLogin')}
+          onSwitchPlaylist={onSwitchPlaylist}
           onThemes={() => navigateTo('themes')}
         />
       ) : null}
@@ -413,6 +426,10 @@ function AuthedApp({
           }}
           onCancel={goBack}
         />
+      ) : null}
+
+      {screen === 'addLogin' ? (
+        <Login key="add" mode="add" onSuccess={onSessionChange} onCancel={goBack} />
       ) : null}
 
       {screen === 'playbackTest' ? (
@@ -475,8 +492,8 @@ export default function App() {
   const [loginId, setLoginId] = useState(0);
   const sessionRef = useRef(null);
   sessionRef.current = session;
-  /** Account whose lists are stored on the TV */
-  const accountIdRef = useRef('');
+  /** Playlist in use and the name its lists are stored under: { id, catalogId } */
+  const activeRef = useRef(null);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const client = useMemo(() => (session ? createXtreamClient(session) : null), [loginId, !session]);
@@ -489,6 +506,7 @@ export default function App() {
     const check = ++checkRef.current;
     const isCurrent = () => checkRef.current === check;
 
+    preparePlaylists();
     const saved = getSession();
     if (!saved) {
       setPhase('login');
@@ -499,8 +517,9 @@ export default function App() {
     setConnection('checking');
     setPhase('starting');
 
-    accountIdRef.current = accountIdOf(saved);
-    const catalog = await readCatalog(accountIdRef.current);
+    const catalogId = catalogIdOf(saved);
+    activeRef.current = { id: saved.id, catalogId };
+    const catalog = await readCatalog(catalogId);
     if (!isCurrent()) return;
     const opened = !!catalog && !retry;
     setSavedCatalog(catalog);
@@ -579,14 +598,17 @@ export default function App() {
   /** The provider has just accepted this login. Returns whether the catalog is loaded again. */
   const startSession = useCallback((next) => {
     const prev = sessionRef.current;
-    const oldId = accountIdRef.current;
-    accountIdRef.current = accountIdOf(next);
-    if (oldId && oldId !== accountIdRef.current) removeCatalog(oldId);
+    const old = activeRef.current;
+    const catalogId = catalogIdOf(next);
+    activeRef.current = { id: next.id, catalogId };
+    // Its login changed, so those lists are of no more use. Another playlist keeps its lists.
+    if (old && old.id === next.id && old.catalogId !== catalogId) removeCatalog(old.catalogId);
     checkRef.current++;
     setRefusal('');
     setConnection('online');
     const sameLogin =
       !!prev &&
+      prev.id === next.id &&
       prev.server === next.server &&
       prev.username === next.username &&
       prev.password === next.password;
@@ -599,13 +621,49 @@ export default function App() {
     return !sameLogin;
   }, []);
 
+  /** Starts over with the playlist that is now in use. */
+  const openActive = useCallback(() => {
+    checkRef.current++;
+    activeRef.current = null;
+    setSession(null);
+    setSavedCatalog(null);
+    setLoginId((id) => id + 1);
+    checkSavedLogin();
+  }, [checkSavedLogin]);
+
+  const switchPlaylist = useCallback(
+    (id) => {
+      try {
+        const next = setActivePlaylist(id);
+        toast(`Now using ${next.playlistName}`, 'success');
+        openActive();
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    },
+    [openActive]
+  );
+
+  const logout = useCallback(() => {
+    const { id, catalogId } = activeRef.current;
+    try {
+      const next = removePlaylist(id);
+      resetCheckpointCache();
+      removeCatalog(catalogId);
+      toast(next ? `Removed. Now using ${next.playlistName}` : 'Logged out', 'success');
+      openActive();
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  }, [openActive]);
+
   let content;
   if (phase === 'ready' && session && client) {
     content = (
       <CatalogProvider
         key={loginId}
         client={client}
-        accountId={accountIdOf(session)}
+        accountId={catalogIdOf(session)}
         saved={savedCatalog}
         online={connection === 'online'}
       >
@@ -616,13 +674,8 @@ export default function App() {
           refusal={refusal}
           onRefused={showRefusal}
           onSessionChange={startSession}
-          onLogout={() => {
-            checkRef.current++;
-            removeCatalog(accountIdRef.current);
-            accountIdRef.current = '';
-            setSession(null);
-            setPhase('login');
-          }}
+          onSwitchPlaylist={switchPlaylist}
+          onLogout={logout}
         />
       </CatalogProvider>
     );
@@ -632,6 +685,9 @@ export default function App() {
     content = (
       <ConnectionError
         refusal={refusal}
+        name={(getSession() || {}).playlistName}
+        others={getPlaylists().filter((p) => p.id !== (getSession() || {}).id)}
+        onUse={switchPlaylist}
         onRetry={() => checkSavedLogin({ retry: true })}
         onEditLogin={() => {
           checkRef.current++;

@@ -1,15 +1,15 @@
-import { storageKey } from './keys';
+import { playlistKey } from './session';
 
 /**
  * Episodes watched to the end, as { episodeId: time }. Apart from Continue
  * Watching, which only keeps a few unfinished titles.
  */
-const KEY = storageKey('watched');
+const NAME = 'watched';
 const MAX_ITEMS = 5000;
 
 function read() {
   try {
-    return JSON.parse(localStorage.getItem(KEY)) || {};
+    return JSON.parse(localStorage.getItem(playlistKey(NAME))) || {};
   } catch {
     return {};
   }
@@ -33,7 +33,7 @@ export function markWatched(id) {
     next[key] = all[key];
   });
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(playlistKey(NAME), JSON.stringify(next));
   } catch {
     /* no room: the mark is lost, playback goes on */
   }
