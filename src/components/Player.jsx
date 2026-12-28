@@ -6,6 +6,8 @@ import { saveCheckpoint, finishWatching, isNearlyFinished, registerWatching } fr
 import { toast } from './Toast';
 import { Icon } from './Icons';
 import NowNext from './NowNext';
+import NextEpisodeCard from './NextEpisodeCard';
+import TrackMenu from './TrackMenu';
 import './Player.css';
 
 function isHlsCandidate(url) {
@@ -20,6 +22,9 @@ const RESUME_SETTLE_MS = 60 * 1000;
 /** A stream counts as really playing after this much playback, and as stable after the second */
 const PLAYED_SEC = 2;
 const STABLE_SEC = 30;
+/** An end this close to the full length is a real one, also for very short videos */
+const END_SLACK_SEC = 5;
+const NO_TRACKS = { audio: [], text: [], selected: { audio: null, text: null } };
 const DEBUG_STORAGE_KEY = 'hometv.debugPlayback';
 
 function readDebugFlag() {
@@ -67,6 +72,9 @@ export default function Player({
   const [retryLabel, setRetryLabel] = useState('');
   const [sliderPct, setSliderPct] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [tracks, setTracks] = useState(NO_TRACKS);
+  const [trackMenuOpen, setTrackMenuOpen] = useState(false);
+  const [nextCardOpen, setNextCardOpen] = useState(false);
   const [debugEnabled, setDebugEnabled] = useState(() => readDebugFlag());
   const [diagnostics, setDiagnostics] = useState({
     entries: [],
@@ -96,6 +104,9 @@ export default function Player({
   /** Seconds the current stream has really played */
   const playedSecRef = useRef(0);
   const switchChannelRef = useRef(null);
+  const onMediaRef = useRef(null);
+  /** Audio and subtitles the user picked, kept for the next episode or channel */
+  const trackChoicesRef = useRef({});
   const controlsVisibleRef = useRef(true);
   const currentRef = useRef(startPosition || 0);
   const durationUiRef = useRef(0);
@@ -296,6 +307,11 @@ export default function Player({
     /** Streams that open but fail again soon share one set of retries, so this always ends */
     let retriesUsed = 0;
     let lastSec = 0;
+    /** Some engines cut the length down to where a broken stream stopped */
+    let longestSec = 0;
+    let falseEndAt = -1;
+    setNextCardOpen(false);
+    setTrackMenuOpen(false);
     playingRef.current = item;
     streamOpenRef.current = false;
     positionTrustedRef.current = false;
@@ -349,11 +365,12 @@ export default function Player({
         if (cancelled) return;
         const it = item;
         const t = Math.max(currentRef.current || 0, resumeAtRef.current || 0);
-        const d = Math.max(durationRef.current || 0, durationUiRef.current || 0);
+        const d = longestSec;
+        const atEnd = isNearlyFinished(t, d) || (d > 0 && t >= d - END_SLACK_SEC);
         const aliveMs = Date.now() - (openedAtRef.current || 0);
 
         // Ignore bogus ended events early (common with some Xtream streams)
-        if (aliveMs < 20000 && !isNearlyFinished(t, d)) {
+        if (aliveMs < 20000 && !atEnd) {
           try {
             persistProgressRef.current(true);
           } catch (_) {
@@ -362,18 +379,23 @@ export default function Player({
           return;
         }
 
-        if (it && !it.live && isNearlyFinished(t, d)) {
+        if (it && !it.live && atEnd) {
           finishWatching(it);
-        } else if (it && !it.live) {
-          try {
-            persistProgressRef.current(true);
-          } catch (_) {
-            /* ignore */
+          // Nothing left to save for this one
+          streamOpenRef.current = false;
+          if (hasNextEp && onSwitchEpisode) {
+            setTrackMenuOpen(false);
+            setNextCardOpen(true);
+            return;
           }
-        }
-        if (hasNextEp && onSwitchEpisode) {
-          onSwitchEpisode(playlist[playlistIndex + 1], playlistIndex + 1, playlist);
-          return;
+        } else if (it && !it.live) {
+          persistProgressRef.current(true);
+          // The stream broke off before the end: go on from there, unless it just did so here
+          if (d > 0 && !(falseEndAt >= 0 && Math.abs(t - falseEndAt) < 10)) {
+            falseEndAt = t;
+            runRetries('The stream stopped before the end');
+            return;
+          }
         }
         exitPlayerRef.current();
       },
@@ -382,6 +404,7 @@ export default function Player({
         lastSec = t;
         if (playedSecRef.current > STABLE_SEC) retriesUsed = 0;
         if (draggingRef.current) return;
+        if (d > longestSec) longestSec = d;
         if (d > 0) {
           durationRef.current = d;
           durationUiRef.current = d;
@@ -395,6 +418,17 @@ export default function Player({
       },
       onDiagnostics: (next) => {
         setDiagnostics(next);
+      },
+      trackChoices: trackChoicesRef.current,
+      onTracks: (next) => {
+        if (cancelled) return;
+        setTracks(next);
+        // A new start: the menu must not come back by itself
+        if (next.audio.length < 2 && !next.text.length) setTrackMenuOpen(false);
+      },
+      onTrackRefused: (kind) => {
+        if (cancelled) return;
+        toast(`This TV could not switch the ${kind === 'text' ? 'subtitles' : 'audio'}`, 'error');
       },
     });
     playerRef.current = controller;
@@ -543,6 +577,31 @@ export default function Player({
       if (wasPlaying) persistProgressRef.current(true);
     };
 
+    const onMedia = (code) => {
+      bumpControls();
+      if (code === KEY.PLAY) {
+        controller.play();
+        setPaused(false);
+      } else if (code === KEY.PAUSE) {
+        controller.pause();
+        setPaused(true);
+        persistProgressRef.current(true);
+      } else if (code === KEY.PLAY_PAUSE || code === KEY.MEDIA_PLAY_PAUSE) {
+        togglePlayback();
+      } else if (code === KEY.STOP) {
+        exitPlayerRef.current();
+      } else if (code === KEY.YELLOW) {
+        toggleDiagnostics();
+      } else if (code === KEY.FF && !item.live) {
+        doSeekBy(30);
+      } else if (code === KEY.REW && !item.live) {
+        doSeekBy(-30);
+      } else if ((code === KEY.CH_UP || code === KEY.CH_DOWN) && channelList) {
+        switchChannelRef.current(code === KEY.CH_UP ? 1 : -1);
+      }
+    };
+    onMediaRef.current = onMedia;
+
     const unbind = bindRemoteKeys({
       root: () => overlayRef.current,
       onBack: () => {
@@ -592,29 +651,7 @@ export default function Player({
         togglePlayback();
         setTimeout(ensurePlayerFocus, 40);
       },
-      onMedia: (code) => {
-        bumpControls();
-        if (code === KEY.PLAY) {
-          controller.play();
-          setPaused(false);
-        } else if (code === KEY.PAUSE) {
-          controller.pause();
-          setPaused(true);
-          persistProgressRef.current(true);
-        } else if (code === KEY.PLAY_PAUSE || code === KEY.MEDIA_PLAY_PAUSE) {
-          togglePlayback();
-        } else if (code === KEY.STOP) {
-          exitPlayerRef.current();
-        } else if (code === KEY.YELLOW) {
-          toggleDiagnostics();
-        } else if (code === KEY.FF && !item.live) {
-          doSeekBy(30);
-        } else if (code === KEY.REW && !item.live) {
-          doSeekBy(-30);
-        } else if ((code === KEY.CH_UP || code === KEY.CH_DOWN) && channelList) {
-          switchChannelRef.current(code === KEY.CH_UP ? 1 : -1);
-        }
-      },
+      onMedia,
     });
 
     return () => {
@@ -689,6 +726,25 @@ export default function Player({
 
   // The key handler outlives a switch between two entries of the same channel
   switchChannelRef.current = switchChannel;
+
+  function closeTrackMenu() {
+    setTrackMenuOpen(false);
+    bumpControls();
+    setTimeout(() => focusSelector('[data-player-tracks="true"]', overlayRef.current), 40);
+  }
+
+  const canChooseTracks = tracks.audio.length > 1 || tracks.text.length > 0;
+  const tracksButton = canChooseTracks ? (
+    <button
+      type="button"
+      className="player-chip player-tracks-btn focusable"
+      data-focusable="true"
+      data-player-tracks="true"
+      onClick={() => setTrackMenuOpen(true)}
+    >
+      Audio &amp; Subtitles
+    </button>
+  ) : null;
 
   const displayCurrent = dragging
     ? duration > 0
@@ -882,6 +938,7 @@ export default function Player({
                 >
                   <Icon name="forward" size={28} />
                 </button>
+                {tracksButton}
               </div>
             </>
           ) : (
@@ -911,11 +968,31 @@ export default function Player({
                 >
                   <Icon name="next" size={26} />
                 </button>
+                {tracksButton}
               </div>
             </>
           )}
         </div>
       </div>
+
+      {trackMenuOpen && canChooseTracks ? (
+        <TrackMenu
+          tracks={tracks}
+          onSelect={(kind, index) => {
+            if (playerRef.current) playerRef.current.selectTrack(kind, index);
+          }}
+          onMedia={(code) => onMediaRef.current && onMediaRef.current(code)}
+          onClose={closeTrackMenu}
+        />
+      ) : null}
+
+      {nextCardOpen && hasNextEp ? (
+        <NextEpisodeCard
+          episode={playlist[playlistIndex + 1]}
+          onPlay={() => switchEpisode(1)}
+          onCancel={exitPlayer}
+        />
+      ) : null}
     </div>
   );
 }

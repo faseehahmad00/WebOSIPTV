@@ -6,6 +6,7 @@
 
 import Hls from 'hls.js';
 import { isSimulator, isWebOS } from '../platform';
+import { createTrackSelector } from './tracks';
 import { createPlaybackDiagnostics, detectUrlKind, sanitizePlaybackUrl } from './diagnostics';
 
 const SEEK_LOCK_MS = 5000;
@@ -109,6 +110,9 @@ export function createPlayerController({
   onEnded,
   onTimeUpdate,
   onDiagnostics,
+  onTracks,
+  onTrackRefused,
+  trackChoices,
 } = {}) {
   const mode = 'html5';
   let videoEl = null;
@@ -124,6 +128,7 @@ export function createPlayerController({
   let seekStickyUntil = 0;
   let seekTargetSec = 0;
   const diagnostics = createPlaybackDiagnostics({ onUpdate: onDiagnostics });
+  const tracks = createTrackSelector({ choices: trackChoices, onTracks, onRefused: onTrackRefused });
 
   function stateSuffix(video) {
     const base = mediaStateSuffix(video);
@@ -195,6 +200,7 @@ export function createPlayerController({
             lastKnownDuration = videoEl.duration;
           }
           acceptEngineTime(videoEl.currentTime);
+          tracks.update();
         }
       } catch (_) {
         /* ignore */
@@ -280,7 +286,9 @@ export function createPlayerController({
       if (!emitMediaErrors || !prepared) return;
       if (onError) onError(mediaErrorMessage(videoEl, 'HTML5 media error'));
     });
+    // Late events of a closed video still arrive
     videoEl.addEventListener('timeupdate', () => {
+      if (!videoEl) return;
       if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
         lastKnownDuration = videoEl.duration;
       }
@@ -289,7 +297,7 @@ export function createPlayerController({
     videoEl.addEventListener('seeked', () => {
       seekLockUntil = 0;
       seekStickyUntil = 0;
-      if (Number.isFinite(videoEl.currentTime)) {
+      if (videoEl && Number.isFinite(videoEl.currentTime)) {
         lastKnownTime = videoEl.currentTime;
         emitTime(true);
       }
@@ -530,7 +538,7 @@ export function createPlayerController({
     }
   }
 
-  async function open(url, { live = false, startAt = 0, hls = false, timeoutMs } = {}) {
+  async function open(url, { live = false, startAt = 0, hls: wantHls = false, timeoutMs } = {}) {
     prepared = false;
     isLive = !!live;
     seekLockUntil = 0;
@@ -547,7 +555,7 @@ export function createPlayerController({
 
     const sim = isSimulator();
     const onDevice = isWebOS() && !sim;
-    const forceHls = !!hls;
+    const forceHls = !!wantHls;
     const isM3u8 = forceHls || isHlsUrl(url);
     const isTs = /\.ts(\?|$)/i.test(pathOfUrl(url));
     const softDesktop = sim || (!isWebOS() && import.meta.env.DEV);
@@ -594,6 +602,7 @@ export function createPlayerController({
       });
       unmute(video);
       if (onBuffering) onBuffering(false);
+      tracks.open(video, hls);
       startTimer();
       // Allow media errors only after a stable start (skip transient open glitches)
       setTimeout(() => {
@@ -647,6 +656,7 @@ export function createPlayerController({
   }
 
   function close() {
+    tracks.close();
     emitMediaErrors = false;
     prepared = false;
     clearTimer();
@@ -683,6 +693,7 @@ export function createPlayerController({
     seekTo,
     seekBy,
     close,
+    selectTrack: tracks.select,
     getCurrentTime,
     getDuration,
     isPlaying,

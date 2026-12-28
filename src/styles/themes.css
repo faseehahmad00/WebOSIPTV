@@ -340,6 +340,7 @@
     rgba(0, 0, 0, 0.82) 100%
   );
   --player-buffer-bg: rgba(0, 0, 0, 0.65);
+  --player-panel-bg: rgba(0, 0, 0, 0.88);
   --player-control-bg: rgba(0, 0, 0, 0.45);
   --player-control-border: rgba(255, 255, 255, 0.22);
   --player-play-border: rgba(255, 255, 255, 0.85);
